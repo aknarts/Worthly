@@ -27,6 +27,15 @@ impl Currency {
             Currency::EUR => "EUR",
         }
     }
+
+    /// Parse currency from code string
+    pub fn from_code(code: &str) -> Self {
+        match code {
+            "USD" => Currency::USD,
+            "EUR" => Currency::EUR,
+            _ => Currency::CZK, // Default to CZK
+        }
+    }
 }
 
 impl fmt::Display for Currency {
