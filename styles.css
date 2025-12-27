@@ -66,6 +66,35 @@
     color: var(--text-secondary) !important;
 }
 
+[data-theme="dark"] .table {
+    color: var(--text-primary);
+    border-color: var(--border-color);
+}
+
+[data-theme="dark"] .table thead th {
+    border-color: var(--border-color);
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+[data-theme="dark"] .table tbody tr {
+    border-color: var(--border-color);
+}
+
+[data-theme="dark"] .table tbody td {
+    border-color: var(--border-color);
+}
+
+[data-theme="dark"] .table tfoot {
+    border-color: var(--border-color);
+    background-color: var(--bg-secondary);
+}
+
+[data-theme="dark"] .table-hover tbody tr:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+}
+
 /* Financial number styling */
 .amount {
     font-family: 'Courier New', monospace;
@@ -128,6 +157,38 @@
 .platform-table th.amount {
     text-align: right;
     font-family: 'Courier New', monospace;
+}
+
+.platform-table th.sortable {
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+    padding-right: 1.5rem;
+}
+
+.platform-table th.sortable:hover {
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="dark"] .platform-table th.sortable:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.platform-table th.sortable::after {
+    content: '⇅';
+    position: absolute;
+    right: 0.5rem;
+    opacity: 0.3;
+}
+
+.platform-table th.sortable.sort-asc::after {
+    content: '↑';
+    opacity: 1;
+}
+
+.platform-table th.sortable.sort-desc::after {
+    content: '↓';
+    opacity: 1;
 }
 
 /* Loading state */

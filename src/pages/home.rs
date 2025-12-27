@@ -1,7 +1,32 @@
 use yew::prelude::*;
 
+use crate::models::PlatformEntry;
 use crate::services::MockDataService;
 use crate::utils::DashboardStats;
+
+#[derive(Clone, Copy, PartialEq)]
+enum SortColumn {
+    Platform,
+    Invested,
+    CurrentValue,
+    GainLoss,
+    ReturnPercent,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SortDirection {
+    Asc,
+    Desc,
+}
+
+impl SortDirection {
+    fn toggle(&self) -> Self {
+        match self {
+            SortDirection::Asc => SortDirection::Desc,
+            SortDirection::Desc => SortDirection::Asc,
+        }
+    }
+}
 
 #[function_component(Home)]
 pub fn home() -> Html {
@@ -12,6 +37,48 @@ pub fn home() -> Html {
 
     // Calculate stats
     let stats = DashboardStats::calculate(&current_snapshot, &previous_snapshot, currency);
+
+    // Sorting state - default to current value descending
+    let sort_column = use_state(|| SortColumn::CurrentValue);
+    let sort_direction = use_state(|| SortDirection::Desc);
+
+    // Sort entries
+    let mut sorted_entries = current_snapshot.entries.clone();
+    let col = *sort_column;
+    let dir = *sort_direction;
+
+    sorted_entries.sort_by(|a, b| {
+        let cmp = match col {
+            SortColumn::Platform => a.platform.cmp(&b.platform),
+            SortColumn::Invested => a.invested_czk.cmp(&b.invested_czk),
+            SortColumn::CurrentValue => a.current_value_czk.cmp(&b.current_value_czk),
+            SortColumn::GainLoss => a.profit_loss_czk().cmp(&b.profit_loss_czk()),
+            SortColumn::ReturnPercent => a.profit_loss_percent().cmp(&b.profit_loss_percent()),
+        };
+
+        match dir {
+            SortDirection::Asc => cmp,
+            SortDirection::Desc => cmp.reverse(),
+        }
+    });
+
+    // Click handlers for column headers
+    let on_sort = {
+        let sort_column = sort_column.clone();
+        let sort_direction = sort_direction.clone();
+        move |column: SortColumn| {
+            let sort_column = sort_column.clone();
+            let sort_direction = sort_direction.clone();
+            Callback::from(move |_| {
+                if *sort_column == column {
+                    sort_direction.set((*sort_direction).toggle());
+                } else {
+                    sort_column.set(column);
+                    sort_direction.set(SortDirection::Desc);
+                }
+            })
+        }
+    };
 
     // Determine change classes (gain/loss)
     let monthly_change_class = if stats.monthly_change >= rust_decimal::Decimal::ZERO {
@@ -90,15 +157,74 @@ pub fn home() -> Html {
                         <table class="table table-hover platform-table">
                             <thead>
                                 <tr>
-                                    <th>{"Platform"}</th>
-                                    <th class="amount">{"Invested"}</th>
-                                    <th class="amount">{"Current Value"}</th>
-                                    <th class="amount">{"Gain/Loss"}</th>
-                                    <th class="amount">{"Return %"}</th>
+                                    <th
+                                        class={classes!(
+                                            "sortable",
+                                            (*sort_column == SortColumn::Platform).then(|| match *sort_direction {
+                                                SortDirection::Asc => "sort-asc",
+                                                SortDirection::Desc => "sort-desc",
+                                            })
+                                        )}
+                                        onclick={on_sort(SortColumn::Platform)}
+                                    >
+                                        {"Platform"}
+                                    </th>
+                                    <th
+                                        class={classes!(
+                                            "amount",
+                                            "sortable",
+                                            (*sort_column == SortColumn::Invested).then(|| match *sort_direction {
+                                                SortDirection::Asc => "sort-asc",
+                                                SortDirection::Desc => "sort-desc",
+                                            })
+                                        )}
+                                        onclick={on_sort(SortColumn::Invested)}
+                                    >
+                                        {"Invested"}
+                                    </th>
+                                    <th
+                                        class={classes!(
+                                            "amount",
+                                            "sortable",
+                                            (*sort_column == SortColumn::CurrentValue).then(|| match *sort_direction {
+                                                SortDirection::Asc => "sort-asc",
+                                                SortDirection::Desc => "sort-desc",
+                                            })
+                                        )}
+                                        onclick={on_sort(SortColumn::CurrentValue)}
+                                    >
+                                        {"Current Value"}
+                                    </th>
+                                    <th
+                                        class={classes!(
+                                            "amount",
+                                            "sortable",
+                                            (*sort_column == SortColumn::GainLoss).then(|| match *sort_direction {
+                                                SortDirection::Asc => "sort-asc",
+                                                SortDirection::Desc => "sort-desc",
+                                            })
+                                        )}
+                                        onclick={on_sort(SortColumn::GainLoss)}
+                                    >
+                                        {"Gain/Loss"}
+                                    </th>
+                                    <th
+                                        class={classes!(
+                                            "amount",
+                                            "sortable",
+                                            (*sort_column == SortColumn::ReturnPercent).then(|| match *sort_direction {
+                                                SortDirection::Asc => "sort-asc",
+                                                SortDirection::Desc => "sort-desc",
+                                            })
+                                        )}
+                                        onclick={on_sort(SortColumn::ReturnPercent)}
+                                    >
+                                        {"Return %"}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {for current_snapshot.entries.iter().map(|entry| {
+                                {for sorted_entries.iter().map(|entry| {
                                     let gain_loss = entry.profit_loss_czk();
                                     let gain_loss_class = if gain_loss >= rust_decimal::Decimal::ZERO {
                                         "gain"
