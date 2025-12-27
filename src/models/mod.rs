@@ -7,6 +7,7 @@ mod platform;
 mod snapshot;
 mod status;
 mod stock;
+mod store;
 
 pub use currency::Currency;
 pub use deposit::Deposit;
@@ -17,3 +18,4 @@ pub use platform::{AssetType, PlatformConfig};
 pub use snapshot::{PlatformEntry, PortfolioSnapshot};
 pub use status::PlatformStatus;
 pub use stock::{StockHolding, StockType};
+pub use store::{DataSource, PortfolioStore, SnapshotMetadata, StoredSnapshot, SyncStatus};
