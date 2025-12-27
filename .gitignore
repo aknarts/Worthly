@@ -1,0 +1,35 @@
+# Private data files
+Investment.ods
+data.json
+portfolio-data.json
+*.ods
+
+# Rust
+target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+
+# WASM / Trunk
+dist/
+.trunk/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+
+# Node (if using any JS tooling)
+node_modules/
+package-lock.json
+yarn.lock
