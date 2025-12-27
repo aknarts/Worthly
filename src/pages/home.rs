@@ -1,8 +1,8 @@
 use yew::prelude::*;
 use yew_router::prelude::*;
 
-use crate::components::{use_portfolio_context, EmptyState};
-use crate::models::Currency;
+use crate::components::{use_portfolio_context, AllocationChart, EmptyState, NetWorthChart};
+use crate::models::{Currency, StoredSnapshot};
 use crate::routes::Route;
 use crate::utils::{format_date_locale, DashboardStats};
 
@@ -308,14 +308,32 @@ pub fn home() -> Html {
                 </div>
             </div>
 
-            // Chart placeholder
-            <div class="card mb-4">
-                <div class="card-header">
-                    <h5 class="mb-0">{"Net Worth Over Time"}</h5>
+            // Charts
+            <div class="row g-3 mb-4">
+                <div class="col-lg-8">
+                    <div class="card">
+                        <div class="card-header">
+                            <h5 class="mb-0">{"Net Worth Over Time"}</h5>
+                        </div>
+                        <div class="card-body">
+                            <NetWorthChart
+                                snapshots={portfolio.handle.snapshots().into_iter().cloned().collect::<Vec<StoredSnapshot>>()}
+                                currency={currency}
+                            />
+                        </div>
+                    </div>
                 </div>
-                <div class="card-body text-center" style="min-height: 300px;">
-                    <div class="d-flex align-items-center justify-content-center h-100">
-                        <p class="text-muted">{"Chart visualization coming soon..."}</p>
+                <div class="col-lg-4">
+                    <div class="card">
+                        <div class="card-header">
+                            <h5 class="mb-0">{"Platform Allocation"}</h5>
+                        </div>
+                        <div class="card-body">
+                            <AllocationChart
+                                snapshot={current_snapshot.clone()}
+                                currency={currency}
+                            />
+                        </div>
                     </div>
                 </div>
             </div>

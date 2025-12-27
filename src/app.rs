@@ -3,7 +3,7 @@ use yew_router::prelude::*;
 
 use crate::components::{Navbar, PortfolioProvider};
 use crate::hooks::use_theme;
-use crate::pages::{Add, Edit, Home, NotFound};
+use crate::pages::{Add, Edit, Home, NotFound, Platforms};
 use crate::routes::Route;
 
 #[function_component(App)]
@@ -32,12 +32,7 @@ pub fn app() -> Html {
 fn switch(routes: Route) -> Html {
     match routes {
         Route::Home => html! { <Home /> },
-        Route::Platforms => html! {
-            <div class="container mt-4">
-                <h2>{"Platforms"}</h2>
-                <p>{"Platform management coming soon..."}</p>
-            </div>
-        },
+        Route::Platforms => html! { <Platforms /> },
         Route::Add => html! { <Add /> },
         Route::Edit { id } => html! { <Edit {id} /> },
         Route::NotFound => html! { <NotFound /> },

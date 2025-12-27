@@ -1,11 +1,72 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::rc::Rc;
+use std::str::FromStr;
+use wasm_bindgen::JsValue;
+use wasm_bindgen_futures::spawn_local;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 
 use crate::components::forms::PlatformEntryRow;
-use crate::models::{Currency, PlatformEntry, PortfolioSnapshot};
+use crate::models::{Currency, ExchangeRate, PlatformEntry, PortfolioSnapshot};
+use crate::services::ExchangeRateService;
+
+/// Calculate average exchange rates from existing snapshots for each currency pair
+fn calculate_average_rates(
+    snapshots: &[PortfolioSnapshot],
+) -> std::collections::HashMap<(Currency, Currency), Decimal> {
+    use std::collections::HashMap;
+
+    let mut sums: HashMap<(Currency, Currency), Decimal> = HashMap::new();
+    let mut counts: HashMap<(Currency, Currency), u32> = HashMap::new();
+
+    for snapshot in snapshots {
+        for rate in &snapshot.exchange_rates {
+            let pair = (rate.from_currency, rate.to_currency);
+            *sums.entry(pair).or_insert(Decimal::ZERO) += rate.rate;
+            *counts.entry(pair).or_insert(0) += 1;
+        }
+    }
+
+    sums.into_iter()
+        .filter_map(|(pair, sum)| {
+            counts
+                .get(&pair)
+                .map(|&count| (pair, sum / Decimal::from(count)))
+        })
+        .collect()
+}
+
+/// Get default rate for a currency pair (fallback when no historical data)
+fn default_rate_for_pair(from: Currency, to: Currency) -> Decimal {
+    // Simple defaults - these are rough approximations
+    match (from, to) {
+        (Currency::EUR, Currency::USD) => Decimal::from_str("1.10").unwrap(),
+        (Currency::EUR, Currency::CZK) => Decimal::from_str("25.0").unwrap(),
+        (Currency::USD, Currency::EUR) => Decimal::from_str("0.91").unwrap(),
+        (Currency::USD, Currency::CZK) => Decimal::from_str("22.7").unwrap(),
+        (Currency::CZK, Currency::EUR) => Decimal::from_str("0.04").unwrap(),
+        (Currency::CZK, Currency::USD) => Decimal::from_str("0.044").unwrap(),
+        _ => Decimal::ONE, // Same currency
+    }
+}
+
+/// Get the browser's language/locale from navigator.language
+fn get_browser_language() -> String {
+    // Use js_sys to access navigator.language
+    if let Ok(window) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("window")) {
+        if let Ok(navigator) = js_sys::Reflect::get(&window, &JsValue::from_str("navigator")) {
+            if let Ok(language) = js_sys::Reflect::get(&navigator, &JsValue::from_str("language")) {
+                if let Some(lang_str) = language.as_string() {
+                    return lang_str;
+                }
+            }
+        }
+    }
+
+    // Fallback to "en" if we can't get the language
+    "en".to_string()
+}
 
 #[derive(Properties)]
 pub struct SnapshotFormProps {
@@ -20,11 +81,16 @@ pub struct SnapshotFormProps {
     pub platforms: Vec<String>,
     /// Function to check if a snapshot exists for a given date (returns true if exists)
     pub date_exists: Rc<dyn Fn(NaiveDate, bool) -> bool>, // (date, is_editing) -> bool
+    /// All existing snapshots (for calculating average exchange rates)
+    #[prop_or_default]
+    pub all_snapshots: Vec<PortfolioSnapshot>,
 }
 
 impl PartialEq for SnapshotFormProps {
     fn eq(&self, other: &Self) -> bool {
-        self.snapshot == other.snapshot && self.platforms == other.platforms
+        self.snapshot == other.snapshot
+            && self.platforms == other.platforms
+            && self.all_snapshots == other.all_snapshots
         // Skip comparing callbacks and function pointers
     }
 }
@@ -65,6 +131,28 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
 
     let date_error = use_state(|| None::<String>);
     let is_editing = props.snapshot.is_some();
+    let is_fetching_rates = use_state(|| false);
+    let fetch_error = use_state(|| None::<String>);
+    let show_manual_rates = use_state(|| false);
+
+    // Calculate average rates from existing snapshots
+    let average_rates = calculate_average_rates(&props.all_snapshots);
+
+    // Get required currency pairs
+    let required_pairs = Currency::required_pairs();
+
+    // Manual rate input state - initialize with averages or defaults
+    let manual_rates = use_state(|| {
+        let mut rates = std::collections::HashMap::new();
+        for (from, to) in &required_pairs {
+            let rate = average_rates
+                .get(&(*from, *to))
+                .copied()
+                .unwrap_or_else(|| default_rate_for_pair(*from, *to));
+            rates.insert((*from, *to), rate);
+        }
+        rates
+    });
 
     // Date input handler
     let on_date_change = {
@@ -142,8 +230,11 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
         let date = date.clone();
         let entries = entries.clone();
         let exchange_rates = exchange_rates.clone();
-        let on_submit = props.on_submit.clone();
+        let on_submit_callback = props.on_submit.clone();
         let date_error = date_error.clone();
+        let is_fetching_rates = is_fetching_rates.clone();
+        let fetch_error = fetch_error.clone();
+        let show_manual = show_manual_rates.clone();
 
         Callback::from(move |e: SubmitEvent| {
             e.prevent_default();
@@ -153,9 +244,100 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                 return;
             }
 
-            // Create snapshot
-            let snapshot = PortfolioSnapshot::new(*date, (*entries).clone())
-                .with_exchange_rates((*exchange_rates).clone());
+            // Don't submit if already fetching
+            if *is_fetching_rates {
+                return;
+            }
+
+            let date_value = *date;
+            let entries_value = (*entries).clone();
+            let exchange_rates_handle = exchange_rates.clone();
+            let on_submit = on_submit_callback.clone();
+            let is_fetching = is_fetching_rates.clone();
+            let error = fetch_error.clone();
+            let show_manual_form = show_manual.clone();
+
+            // Spawn async task to fetch exchange rates
+            spawn_local(async move {
+                is_fetching.set(true);
+                error.set(None);
+
+                // Fetch exchange rates
+                match ExchangeRateService::fetch_rates(date_value).await {
+                    Ok(rates) => {
+                        log::info!("Successfully fetched {} exchange rates", rates.len());
+
+                        // Create snapshot with fetched rates
+                        let snapshot = PortfolioSnapshot::new(date_value, entries_value)
+                            .with_exchange_rates(rates);
+
+                        is_fetching.set(false);
+                        on_submit.emit(snapshot);
+                    }
+                    Err(e) => {
+                        log::error!("Failed to fetch exchange rates: {}", e);
+                        error.set(Some(format!(
+                            "Could not fetch exchange rates automatically: {}",
+                            e
+                        )));
+                        is_fetching.set(false);
+
+                        // Show manual input form instead of immediately submitting
+                        show_manual_form.set(true);
+                    }
+                }
+            });
+        })
+    };
+
+    // Manual rate input handler - single handler for all currency pairs
+    let on_manual_rate_change = {
+        let manual_rates = manual_rates.clone();
+        Callback::from(move |(pair, value): ((Currency, Currency), String)| {
+            if let Ok(decimal_value) = Decimal::from_str(&value) {
+                let mut new_rates = (*manual_rates).clone();
+                new_rates.insert(pair, decimal_value);
+                manual_rates.set(new_rates);
+            }
+        })
+    };
+
+    // Submit with manual rates
+    let on_submit_with_manual_rates = {
+        let date = date.clone();
+        let entries = entries.clone();
+        let manual_rates = manual_rates.clone();
+        let on_submit = props.on_submit.clone();
+
+        Callback::from(move |_| {
+            let date_value = *date;
+            let entries_value = (*entries).clone();
+
+            // Create manual exchange rates from the HashMap
+            let rates: Vec<ExchangeRate> = manual_rates
+                .iter()
+                .map(|(&(from, to), &rate)| ExchangeRate::new(date_value, from, to, rate))
+                .collect();
+
+            let snapshot =
+                PortfolioSnapshot::new(date_value, entries_value).with_exchange_rates(rates);
+
+            on_submit.emit(snapshot);
+        })
+    };
+
+    // Skip manual rates (submit without rates)
+    let on_skip_manual_rates = {
+        let date = date.clone();
+        let entries = entries.clone();
+        let on_submit = props.on_submit.clone();
+
+        Callback::from(move |_| {
+            let date_value = *date;
+            let entries_value = (*entries).clone();
+
+            let snapshot =
+                PortfolioSnapshot::new(date_value, entries_value).with_exchange_rates(vec![]);
 
             on_submit.emit(snapshot);
         })
@@ -188,6 +370,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                             type="date"
                             class={if date_error.is_some() { "form-control is-invalid" } else { "form-control" }}
                             id="snapshot-date"
+                            lang={get_browser_language()}
                             value={date.format("%Y-%m-%d").to_string()}
                             onchange={on_date_change}
                             required={true}
@@ -233,13 +416,114 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                         </button>
                     </div>
 
-                    // Exchange rates note
-                    <div class="alert alert-info">
-                        <small>
-                            <i class="bi bi-info-circle"></i>
-                            {" Note: Exchange rates will be fetched automatically when saving. For now, manual exchange rate entry is not yet implemented."}
-                        </small>
-                    </div>
+                    // Exchange rates info and status
+                    {if *is_fetching_rates {
+                        html! {
+                            <div class="alert alert-info">
+                                <div class="d-flex align-items-center">
+                                    <div class="spinner-border spinner-border-sm me-2" role="status">
+                                        <span class="visually-hidden">{"Loading..."}</span>
+                                    </div>
+                                    <small>{format!("Fetching exchange rates from exchangerate.host ({}-based) or ECB...", Currency::base_currency().code())}</small>
+                                </div>
+                            </div>
+                        }
+                    } else if *show_manual_rates {
+                        html! {
+                            <div class="alert alert-warning">
+                                <div class="mb-3">
+                                    <strong>
+                                        <i class="bi bi-exclamation-triangle me-2"></i>
+                                        {"Exchange Rate Fetch Failed"}
+                                    </strong>
+                                    <p class="mb-2 mt-2">
+                                        <small>{(*fetch_error).as_ref().map(|e| e.as_str()).unwrap_or("Unknown error")}</small>
+                                    </p>
+                                    <p class="mb-3">
+                                        <small>
+                                            {"Enter exchange rates manually or skip to save without rates."}
+                                            {if !average_rates.is_empty() {
+                                                " Values below are pre-filled with averages from your existing snapshots."
+                                            } else {
+                                                " Default rates are shown below."
+                                            }}
+                                        </small>
+                                    </p>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    {for required_pairs.iter().map(|(from, to)| {
+                                        let pair = (*from, *to);
+                                        let current_rate = manual_rates.get(&pair).copied().unwrap_or(Decimal::ONE);
+                                        let avg_rate = average_rates.get(&pair);
+                                        let input_id = format!("manual-{}-{}", from.code(), to.code());
+
+                                        let on_change = {
+                                            let on_manual_rate_change = on_manual_rate_change.clone();
+                                            let pair = pair;
+                                            Callback::from(move |e: Event| {
+                                                let input: HtmlInputElement = e.target_unchecked_into();
+                                                on_manual_rate_change.emit((pair, input.value()));
+                                            })
+                                        };
+
+                                        html! {
+                                            <div class="col-md-6">
+                                                <label for={input_id.clone()} class="form-label">
+                                                    {format!("{} → {} Rate", from.code(), to.code())}
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    step="0.0001"
+                                                    class="form-control"
+                                                    id={input_id}
+                                                    value={current_rate.to_string()}
+                                                    onchange={on_change}
+                                                />
+                                                <small class="form-text text-muted">
+                                                    {if let Some(&avg) = avg_rate {
+                                                        format!("Average from existing: {:.4}", avg)
+                                                    } else {
+                                                        "No historical data (using default)".to_string()
+                                                    }}
+                                                </small>
+                                            </div>
+                                        }
+                                    })}
+                                </div>
+
+                                <div class="d-flex gap-2">
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-success"
+                                        onclick={on_submit_with_manual_rates}
+                                    >
+                                        <i class="bi bi-check-circle me-1"></i>
+                                        {"Save with These Rates"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        onclick={on_skip_manual_rates}
+                                    >
+                                        {"Skip & Save Without Rates"}
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    } else {
+                        html! {
+                            <div class="alert alert-info">
+                                <small>
+                                    <i class="bi bi-info-circle"></i>
+                                    {format!(
+                                        " Exchange rates ({} → targets) will be fetched automatically from exchangerate.host or ECB when saving.",
+                                        Currency::base_currency().code()
+                                    )}
+                                </small>
+                            </div>
+                        }
+                    }}
                 </div>
 
                 // Form actions
@@ -255,9 +539,22 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                         <button
                             type="submit"
                             class="btn btn-primary"
-                            disabled={date_error.is_some()}
+                            disabled={date_error.is_some() || *is_fetching_rates}
                         >
-                            {if is_editing { "Update Snapshot" } else { "Save Snapshot" }}
+                            {if *is_fetching_rates {
+                                html! {
+                                    <>
+                                        <span class="spinner-border spinner-border-sm me-2" role="status">
+                                            <span class="visually-hidden">{"Loading..."}</span>
+                                        </span>
+                                        {"Fetching rates..."}
+                                    </>
+                                }
+                            } else if is_editing {
+                                html! { "Update Snapshot" }
+                            } else {
+                                html! { "Save Snapshot" }
+                            }}
                         </button>
                     </div>
                 </div>

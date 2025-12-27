@@ -4,34 +4,15 @@ use yew::prelude::*;
 use yew_router::prelude::*;
 
 use crate::components::{use_portfolio_context, SnapshotForm};
+use crate::hooks::use_platforms;
 use crate::models::PortfolioSnapshot;
 use crate::routes::Route;
-
-// Common platform names for the dropdown
-const PLATFORMS: &[&str] = &[
-    "Trading 212",
-    "Bitstamp",
-    "Morgan Stanley",
-    "Interactive Brokers",
-    "Coinbase",
-    "Kraken",
-    "Revolut",
-    "Binance",
-    "eToro",
-    "Degiro",
-    "XTB",
-    "Plus500",
-    "Fidelity",
-    "Portu",
-    "Zonky",
-    "Mintos",
-    "Other",
-];
 
 #[function_component(Add)]
 pub fn add() -> Html {
     let navigator = use_navigator().unwrap();
     let portfolio = use_portfolio_context();
+    let platforms_handle = use_platforms();
     let error = use_state(|| None::<String>);
     let success = use_state(|| false);
 
@@ -79,8 +60,8 @@ pub fn add() -> Html {
         })
     };
 
-    // Convert platform names to Vec<String>
-    let platforms: Vec<String> = PLATFORMS.iter().map(|s| s.to_string()).collect();
+    // Get active platform names from the hook
+    let platforms = platforms_handle.active_platform_names;
 
     html! {
         <div class="container mt-4">
@@ -124,6 +105,7 @@ pub fn add() -> Html {
                         on_cancel={on_cancel}
                         platforms={platforms}
                         date_exists={date_exists.clone()}
+                        all_snapshots={portfolio.handle.snapshots().iter().map(|s| s.snapshot.clone()).collect::<Vec<_>>()}
                     />
                 </div>
             </div>

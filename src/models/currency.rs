@@ -33,8 +33,39 @@ impl Currency {
         match code {
             "USD" => Currency::USD,
             "EUR" => Currency::EUR,
+            "CZK" => Currency::CZK,
             _ => Currency::CZK, // Default to CZK
         }
+    }
+
+    /// Get all supported currencies
+    pub fn all() -> Vec<Currency> {
+        vec![Currency::CZK, Currency::USD, Currency::EUR]
+    }
+
+    /// Get the base currency for exchange rates
+    /// This is the currency we use as the reference for conversions
+    pub fn base_currency() -> Currency {
+        Currency::EUR
+    }
+
+    /// Get target currencies that we need exchange rates for
+    /// Returns currencies we want to convert from the base currency
+    pub fn target_currencies() -> Vec<Currency> {
+        Self::all()
+            .into_iter()
+            .filter(|c| c != &Self::base_currency())
+            .collect()
+    }
+
+    /// Get all currency pairs we need (base -> target)
+    /// Returns tuples of (from_currency, to_currency)
+    pub fn required_pairs() -> Vec<(Currency, Currency)> {
+        let base = Self::base_currency();
+        Self::target_currencies()
+            .into_iter()
+            .map(|target| (base, target))
+            .collect()
     }
 }
 
