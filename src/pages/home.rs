@@ -42,17 +42,38 @@ pub fn home() -> Html {
     let sort_column = use_state(|| SortColumn::CurrentValue);
     let sort_direction = use_state(|| SortDirection::Desc);
 
-    // Sort entries
+    // Sort entries (convert to display currency for comparison)
     let mut sorted_entries = current_snapshot.entries.clone();
     let col = *sort_column;
     let dir = *sort_direction;
+    let rates = &current_snapshot.exchange_rates;
 
     sorted_entries.sort_by(|a, b| {
         let cmp = match col {
             SortColumn::Platform => a.platform.cmp(&b.platform),
-            SortColumn::Invested => a.invested_czk.cmp(&b.invested_czk),
-            SortColumn::CurrentValue => a.current_value_czk.cmp(&b.current_value_czk),
-            SortColumn::GainLoss => a.profit_loss_czk().cmp(&b.profit_loss_czk()),
+            SortColumn::Invested => {
+                let a_val = a
+                    .invested_in_currency(currency, rates)
+                    .unwrap_or(rust_decimal::Decimal::ZERO);
+                let b_val = b
+                    .invested_in_currency(currency, rates)
+                    .unwrap_or(rust_decimal::Decimal::ZERO);
+                a_val.cmp(&b_val)
+            }
+            SortColumn::CurrentValue => {
+                let a_val = a
+                    .current_value_in_currency(currency, rates)
+                    .unwrap_or(rust_decimal::Decimal::ZERO);
+                let b_val = b
+                    .current_value_in_currency(currency, rates)
+                    .unwrap_or(rust_decimal::Decimal::ZERO);
+                a_val.cmp(&b_val)
+            }
+            SortColumn::GainLoss => {
+                let a_gain = a.profit_loss();
+                let b_gain = b.profit_loss();
+                a_gain.cmp(&b_gain)
+            }
             SortColumn::ReturnPercent => a.profit_loss_percent().cmp(&b.profit_loss_percent()),
         };
 
@@ -225,7 +246,10 @@ pub fn home() -> Html {
                             </thead>
                             <tbody>
                                 {for sorted_entries.iter().map(|entry| {
-                                    let gain_loss = entry.profit_loss_czk();
+                                    // Convert values to display currency
+                                    let invested = entry.invested_in_currency(currency, rates).unwrap_or(rust_decimal::Decimal::ZERO);
+                                    let current_value = entry.current_value_in_currency(currency, rates).unwrap_or(rust_decimal::Decimal::ZERO);
+                                    let gain_loss = current_value - invested;
                                     let gain_loss_class = if gain_loss >= rust_decimal::Decimal::ZERO {
                                         "gain"
                                     } else {
@@ -234,9 +258,9 @@ pub fn home() -> Html {
 
                                     html! {
                                         <tr>
-                                            <td><strong>{&entry.platform}</strong></td>
-                                            <td class="amount">{DashboardStats::format_currency(&stats, entry.invested_czk)}</td>
-                                            <td class="amount">{DashboardStats::format_currency(&stats, entry.current_value_czk)}</td>
+                                            <td><strong>{&entry.platform}</strong>{" ("}{entry.currency.code()}{")"}</td>
+                                            <td class="amount">{DashboardStats::format_currency(&stats, invested)}</td>
+                                            <td class="amount">{DashboardStats::format_currency(&stats, current_value)}</td>
                                             <td class={classes!("amount", gain_loss_class)}>
                                                 {DashboardStats::format_currency(&stats, gain_loss)}
                                             </td>

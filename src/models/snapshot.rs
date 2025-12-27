@@ -2,109 +2,152 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use super::currency::Currency;
+use super::exchange::ExchangeRate;
+
 /// Entry for a single platform in a portfolio snapshot
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlatformEntry {
+    /// Platform name
     pub platform: String,
-    pub invested_czk: Decimal,
-    pub current_value_czk: Decimal,
-    pub invested_usd: Option<Decimal>,
-    pub current_value_usd: Option<Decimal>,
-    pub invested_eur: Option<Decimal>,
-    pub current_value_eur: Option<Decimal>,
+    /// Amount invested in native currency
+    pub invested_amount: Decimal,
+    /// Current value in native currency
+    pub current_value_amount: Decimal,
+    /// Native currency of this platform
+    pub currency: Currency,
 }
 
 impl PlatformEntry {
-    /// Create a new platform entry (CZK only)
+    /// Create a new platform entry
     pub fn new(
         platform: impl Into<String>,
-        invested_czk: Decimal,
-        current_value_czk: Decimal,
+        invested_amount: Decimal,
+        current_value_amount: Decimal,
+        currency: Currency,
     ) -> Self {
         Self {
             platform: platform.into(),
-            invested_czk,
-            current_value_czk,
-            invested_usd: None,
-            current_value_usd: None,
-            invested_eur: None,
-            current_value_eur: None,
+            invested_amount,
+            current_value_amount,
+            currency,
         }
     }
 
-    /// Add USD values
-    pub fn with_usd(mut self, invested: Decimal, current_value: Decimal) -> Self {
-        self.invested_usd = Some(invested);
-        self.current_value_usd = Some(current_value);
-        self
-    }
-
-    /// Add EUR values
-    pub fn with_eur(mut self, invested: Decimal, current_value: Decimal) -> Self {
-        self.invested_eur = Some(invested);
-        self.current_value_eur = Some(current_value);
-        self
-    }
-
-    /// Get profit/loss in CZK
-    pub fn profit_loss_czk(&self) -> Decimal {
-        self.current_value_czk - self.invested_czk
+    /// Get profit/loss in native currency
+    pub fn profit_loss(&self) -> Decimal {
+        self.current_value_amount - self.invested_amount
     }
 
     /// Get profit/loss percentage
     pub fn profit_loss_percent(&self) -> Decimal {
-        if self.invested_czk > Decimal::ZERO {
-            (self.profit_loss_czk() / self.invested_czk) * Decimal::from(100)
+        if self.invested_amount > Decimal::ZERO {
+            (self.profit_loss() / self.invested_amount) * Decimal::from(100)
         } else {
             Decimal::ZERO
         }
+    }
+
+    /// Convert invested amount to target currency using exchange rates
+    pub fn invested_in_currency(
+        &self,
+        target_currency: Currency,
+        rates: &[ExchangeRate],
+    ) -> Option<Decimal> {
+        self.convert_amount(self.invested_amount, target_currency, rates)
+    }
+
+    /// Convert current value to target currency using exchange rates
+    pub fn current_value_in_currency(
+        &self,
+        target_currency: Currency,
+        rates: &[ExchangeRate],
+    ) -> Option<Decimal> {
+        self.convert_amount(self.current_value_amount, target_currency, rates)
+    }
+
+    /// Convert an amount from this entry's currency to target currency
+    fn convert_amount(
+        &self,
+        amount: Decimal,
+        target_currency: Currency,
+        rates: &[ExchangeRate],
+    ) -> Option<Decimal> {
+        if self.currency == target_currency {
+            return Some(amount);
+        }
+
+        // Find the exchange rate
+        let rate = rates
+            .iter()
+            .find(|r| r.from_currency == self.currency && r.to_currency == target_currency)?;
+
+        Some(rate.convert(amount))
     }
 }
 
 /// Aggregated portfolio snapshot for a specific date
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PortfolioSnapshot {
+    /// Date of this snapshot
     pub date: NaiveDate,
+    /// Platform entries
     pub entries: Vec<PlatformEntry>,
-    pub total_czk: Decimal,
-    pub total_usd: Decimal,
-    pub total_eur: Decimal,
+    /// Exchange rates for this date (for currency conversion)
+    pub exchange_rates: Vec<ExchangeRate>,
 }
 
 impl PortfolioSnapshot {
     /// Create a new portfolio snapshot
     pub fn new(date: NaiveDate, entries: Vec<PlatformEntry>) -> Self {
-        // Calculate totals
-        let total_czk = entries.iter().map(|e| e.current_value_czk).sum();
-        let total_usd = entries.iter().filter_map(|e| e.current_value_usd).sum();
-        let total_eur = entries.iter().filter_map(|e| e.current_value_eur).sum();
-
         Self {
             date,
             entries,
-            total_czk,
-            total_usd,
-            total_eur,
+            exchange_rates: Vec::new(),
         }
     }
 
-    /// Get total invested amount in CZK
-    pub fn total_invested_czk(&self) -> Decimal {
-        self.entries.iter().map(|e| e.invested_czk).sum()
+    /// Create a snapshot with exchange rates
+    pub fn with_exchange_rates(mut self, exchange_rates: Vec<ExchangeRate>) -> Self {
+        self.exchange_rates = exchange_rates;
+        self
     }
 
-    /// Get total profit/loss in CZK
-    pub fn total_profit_loss_czk(&self) -> Decimal {
-        self.total_czk - self.total_invested_czk()
+    /// Get total current value in target currency
+    pub fn total_value_in_currency(&self, currency: Currency) -> Option<Decimal> {
+        let mut total = Decimal::ZERO;
+        for entry in &self.entries {
+            let value = entry.current_value_in_currency(currency, &self.exchange_rates)?;
+            total += value;
+        }
+        Some(total)
+    }
+
+    /// Get total invested amount in target currency
+    pub fn total_invested_in_currency(&self, currency: Currency) -> Option<Decimal> {
+        let mut total = Decimal::ZERO;
+        for entry in &self.entries {
+            let value = entry.invested_in_currency(currency, &self.exchange_rates)?;
+            total += value;
+        }
+        Some(total)
+    }
+
+    /// Get total profit/loss in target currency
+    pub fn total_profit_loss_in_currency(&self, currency: Currency) -> Option<Decimal> {
+        let invested = self.total_invested_in_currency(currency)?;
+        let current = self.total_value_in_currency(currency)?;
+        Some(current - invested)
     }
 
     /// Get total profit/loss percentage
-    pub fn total_profit_loss_percent(&self) -> Decimal {
-        let invested = self.total_invested_czk();
+    pub fn total_profit_loss_percent(&self, currency: Currency) -> Option<Decimal> {
+        let invested = self.total_invested_in_currency(currency)?;
         if invested > Decimal::ZERO {
-            (self.total_profit_loss_czk() / invested) * Decimal::from(100)
+            let profit_loss = self.total_profit_loss_in_currency(currency)?;
+            Some((profit_loss / invested) * Decimal::from(100))
         } else {
-            Decimal::ZERO
+            Some(Decimal::ZERO)
         }
     }
 
@@ -125,41 +168,16 @@ mod tests {
             "Test Platform",
             Decimal::from_str("10000").unwrap(),
             Decimal::from_str("12000").unwrap(),
+            Currency::CZK,
         );
 
         assert_eq!(entry.platform, "Test Platform");
-        assert_eq!(entry.invested_czk, Decimal::from_str("10000").unwrap());
-        assert_eq!(entry.current_value_czk, Decimal::from_str("12000").unwrap());
-        assert_eq!(entry.invested_usd, None);
-        assert_eq!(entry.current_value_usd, None);
-    }
-
-    #[test]
-    fn test_platform_entry_with_currencies() {
-        let entry = PlatformEntry::new(
-            "Test",
-            Decimal::from_str("10000").unwrap(),
-            Decimal::from_str("12000").unwrap(),
-        )
-        .with_usd(
-            Decimal::from_str("400").unwrap(),
-            Decimal::from_str("480").unwrap(),
-        )
-        .with_eur(
-            Decimal::from_str("370").unwrap(),
-            Decimal::from_str("444").unwrap(),
-        );
-
-        assert_eq!(entry.invested_usd, Some(Decimal::from_str("400").unwrap()));
+        assert_eq!(entry.invested_amount, Decimal::from_str("10000").unwrap());
         assert_eq!(
-            entry.current_value_usd,
-            Some(Decimal::from_str("480").unwrap())
+            entry.current_value_amount,
+            Decimal::from_str("12000").unwrap()
         );
-        assert_eq!(entry.invested_eur, Some(Decimal::from_str("370").unwrap()));
-        assert_eq!(
-            entry.current_value_eur,
-            Some(Decimal::from_str("444").unwrap())
-        );
+        assert_eq!(entry.currency, Currency::CZK);
     }
 
     #[test]
@@ -168,92 +186,178 @@ mod tests {
             "Test",
             Decimal::from_str("10000").unwrap(),
             Decimal::from_str("12000").unwrap(),
+            Currency::CZK,
         );
 
-        assert_eq!(entry.profit_loss_czk(), Decimal::from_str("2000").unwrap());
+        assert_eq!(entry.profit_loss(), Decimal::from_str("2000").unwrap());
         assert_eq!(
             entry.profit_loss_percent(),
-            Decimal::from_str("20.00").unwrap()
+            Decimal::from_str("20").unwrap()
         );
+    }
+
+    #[test]
+    fn test_platform_entry_conversion() {
+        let entry = PlatformEntry::new(
+            "Test",
+            Decimal::from_str("1000").unwrap(),
+            Decimal::from_str("1200").unwrap(),
+            Currency::USD,
+        );
+
+        // Create exchange rate USD -> CZK = 23.5
+        let rates = vec![ExchangeRate::new(
+            NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(),
+            Currency::USD,
+            Currency::CZK,
+            Decimal::from_str("23.5").unwrap(),
+        )];
+
+        let invested_czk = entry.invested_in_currency(Currency::CZK, &rates).unwrap();
+        let current_czk = entry
+            .current_value_in_currency(Currency::CZK, &rates)
+            .unwrap();
+
+        assert_eq!(invested_czk, Decimal::from_str("23500").unwrap());
+        assert_eq!(current_czk, Decimal::from_str("28200").unwrap());
+    }
+
+    #[test]
+    fn test_platform_entry_same_currency() {
+        let entry = PlatformEntry::new(
+            "Test",
+            Decimal::from_str("10000").unwrap(),
+            Decimal::from_str("12000").unwrap(),
+            Currency::CZK,
+        );
+
+        let rates = vec![];
+        let invested = entry.invested_in_currency(Currency::CZK, &rates).unwrap();
+
+        assert_eq!(invested, Decimal::from_str("10000").unwrap());
     }
 
     #[test]
     fn test_portfolio_snapshot_new() {
-        let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
         let entries = vec![
             PlatformEntry::new(
-                "Platform1",
+                "Platform A",
                 Decimal::from_str("10000").unwrap(),
                 Decimal::from_str("12000").unwrap(),
-            )
-            .with_usd(
-                Decimal::from_str("400").unwrap(),
-                Decimal::from_str("480").unwrap(),
+                Currency::CZK,
             ),
             PlatformEntry::new(
-                "Platform2",
+                "Platform B",
                 Decimal::from_str("5000").unwrap(),
-                Decimal::from_str("5500").unwrap(),
-            )
-            .with_usd(
-                Decimal::from_str("200").unwrap(),
-                Decimal::from_str("220").unwrap(),
+                Decimal::from_str("6000").unwrap(),
+                Currency::CZK,
             ),
         ];
 
-        let snapshot = PortfolioSnapshot::new(date, entries);
+        let snapshot =
+            PortfolioSnapshot::new(NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(), entries);
 
-        assert_eq!(snapshot.date, date);
+        assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(snapshot.platform_count(), 2);
-        assert_eq!(snapshot.total_czk, Decimal::from_str("17500").unwrap());
-        assert_eq!(snapshot.total_usd, Decimal::from_str("700").unwrap());
     }
 
     #[test]
     fn test_portfolio_snapshot_totals() {
-        let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
         let entries = vec![
             PlatformEntry::new(
-                "Platform1",
+                "Platform A",
                 Decimal::from_str("10000").unwrap(),
                 Decimal::from_str("12000").unwrap(),
+                Currency::CZK,
             ),
             PlatformEntry::new(
-                "Platform2",
+                "Platform B",
                 Decimal::from_str("5000").unwrap(),
                 Decimal::from_str("6000").unwrap(),
+                Currency::CZK,
             ),
         ];
 
-        let snapshot = PortfolioSnapshot::new(date, entries);
+        let snapshot =
+            PortfolioSnapshot::new(NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(), entries);
 
         assert_eq!(
-            snapshot.total_invested_czk(),
+            snapshot.total_invested_in_currency(Currency::CZK).unwrap(),
             Decimal::from_str("15000").unwrap()
         );
         assert_eq!(
-            snapshot.total_profit_loss_czk(),
+            snapshot.total_value_in_currency(Currency::CZK).unwrap(),
+            Decimal::from_str("18000").unwrap()
+        );
+        assert_eq!(
+            snapshot
+                .total_profit_loss_in_currency(Currency::CZK)
+                .unwrap(),
             Decimal::from_str("3000").unwrap()
         );
         assert_eq!(
-            snapshot.total_profit_loss_percent(),
-            Decimal::from_str("20.00").unwrap()
+            snapshot.total_profit_loss_percent(Currency::CZK).unwrap(),
+            Decimal::from_str("20").unwrap()
+        );
+    }
+
+    #[test]
+    fn test_portfolio_snapshot_multi_currency() {
+        let entries = vec![
+            PlatformEntry::new(
+                "Platform USD",
+                Decimal::from_str("1000").unwrap(),
+                Decimal::from_str("1200").unwrap(),
+                Currency::USD,
+            ),
+            PlatformEntry::new(
+                "Platform CZK",
+                Decimal::from_str("10000").unwrap(),
+                Decimal::from_str("12000").unwrap(),
+                Currency::CZK,
+            ),
+        ];
+
+        let rates = vec![ExchangeRate::new(
+            NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(),
+            Currency::USD,
+            Currency::CZK,
+            Decimal::from_str("23.5").unwrap(),
+        )];
+
+        let snapshot =
+            PortfolioSnapshot::new(NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(), entries)
+                .with_exchange_rates(rates);
+
+        // USD platform: 1000 * 23.5 = 23500 CZK invested, 1200 * 23.5 = 28200 CZK current
+        // CZK platform: 10000 CZK invested, 12000 CZK current
+        // Total: 33500 CZK invested, 40200 CZK current
+
+        assert_eq!(
+            snapshot.total_invested_in_currency(Currency::CZK).unwrap(),
+            Decimal::from_str("33500").unwrap()
+        );
+        assert_eq!(
+            snapshot.total_value_in_currency(Currency::CZK).unwrap(),
+            Decimal::from_str("40200").unwrap()
         );
     }
 
     #[test]
     fn test_portfolio_snapshot_serialization() {
-        let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
         let entries = vec![PlatformEntry::new(
             "Test",
-            Decimal::from_str("1000").unwrap(),
-            Decimal::from_str("1200").unwrap(),
+            Decimal::from_str("10000").unwrap(),
+            Decimal::from_str("12000").unwrap(),
+            Currency::CZK,
         )];
 
-        let snapshot = PortfolioSnapshot::new(date, entries);
+        let snapshot =
+            PortfolioSnapshot::new(NaiveDate::from_ymd_opt(2025, 12, 1).unwrap(), entries);
 
         let json = serde_json::to_string(&snapshot).unwrap();
         let deserialized: PortfolioSnapshot = serde_json::from_str(&json).unwrap();
-        assert_eq!(deserialized, snapshot);
+
+        assert_eq!(snapshot, deserialized);
     }
 }

@@ -23,9 +23,16 @@ impl DashboardStats {
         previous: &PortfolioSnapshot,
         currency: Currency,
     ) -> Self {
-        let current_value = Self::get_value_in_currency(current, currency);
-        let previous_value = Self::get_value_in_currency(previous, currency);
-        let total_invested = current.total_invested_czk(); // Always use CZK for invested
+        // Use Option and unwrap_or to handle missing exchange rates gracefully
+        let current_value = current
+            .total_value_in_currency(currency)
+            .unwrap_or(Decimal::ZERO);
+        let previous_value = previous
+            .total_value_in_currency(currency)
+            .unwrap_or(Decimal::ZERO);
+        let total_invested = current
+            .total_invested_in_currency(currency)
+            .unwrap_or(Decimal::ZERO);
 
         // Monthly change
         let monthly_change = current_value - previous_value;
@@ -40,8 +47,12 @@ impl DashboardStats {
         let ytd_change_percent = monthly_change_percent; // Simplified for mock
 
         // Total gain/loss
-        let total_gain_loss = current.total_profit_loss_czk();
-        let total_gain_loss_percent = current.total_profit_loss_percent();
+        let total_gain_loss = current
+            .total_profit_loss_in_currency(currency)
+            .unwrap_or(Decimal::ZERO);
+        let total_gain_loss_percent = current
+            .total_profit_loss_percent(currency)
+            .unwrap_or(Decimal::ZERO);
 
         Self {
             current_value,
@@ -53,15 +64,6 @@ impl DashboardStats {
             total_invested,
             total_gain_loss,
             total_gain_loss_percent,
-        }
-    }
-
-    /// Get total value in specified currency
-    fn get_value_in_currency(snapshot: &PortfolioSnapshot, currency: Currency) -> Decimal {
-        match currency {
-            Currency::CZK => snapshot.total_czk,
-            Currency::USD => snapshot.total_usd,
-            Currency::EUR => snapshot.total_eur,
         }
     }
 

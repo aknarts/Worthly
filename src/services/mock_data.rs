@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
-use crate::models::{Currency, PlatformEntry, PortfolioSnapshot};
+use crate::models::{Currency, ExchangeRate, PlatformEntry, PortfolioSnapshot};
 
 /// Mock data service for development and testing
 /// NOTE: This contains FAKE example data for demonstration purposes only
@@ -14,66 +14,42 @@ impl MockDataService {
         let date = NaiveDate::from_ymd_opt(2025, 12, 20).unwrap();
 
         let entries = vec![
+            // Mix of currencies to simulate real portfolio
             PlatformEntry::new(
                 "Platform A",
                 Decimal::from_str("50000").unwrap(),
                 Decimal::from_str("75000").unwrap(),
-            )
-            .with_usd(
-                Decimal::from_str("2000").unwrap(),
-                Decimal::from_str("3000").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("1850").unwrap(),
-                Decimal::from_str("2775").unwrap(),
+                Currency::CZK,
             ),
             PlatformEntry::new(
                 "Platform B",
-                Decimal::from_str("100000").unwrap(),
-                Decimal::from_str("120000").unwrap(),
-            )
-            .with_eur(
                 Decimal::from_str("4500").unwrap(),
                 Decimal::from_str("5400").unwrap(),
+                Currency::EUR,
             ),
             PlatformEntry::new(
                 "Platform C",
-                Decimal::from_str("75000").unwrap(),
-                Decimal::from_str("95000").unwrap(),
-            )
-            .with_usd(
                 Decimal::from_str("3000").unwrap(),
                 Decimal::from_str("3800").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("2775").unwrap(),
-                Decimal::from_str("3515").unwrap(),
+                Currency::USD,
             ),
             PlatformEntry::new(
                 "Platform D",
                 Decimal::from_str("200000").unwrap(),
                 Decimal::from_str("180000").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("9000").unwrap(),
-                Decimal::from_str("8100").unwrap(),
+                Currency::CZK,
             ),
             PlatformEntry::new(
                 "Platform E",
-                Decimal::from_str("50000").unwrap(),
-                Decimal::from_str("62000").unwrap(),
-            )
-            .with_usd(
                 Decimal::from_str("2000").unwrap(),
                 Decimal::from_str("2480").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("1850").unwrap(),
-                Decimal::from_str("2294").unwrap(),
+                Currency::USD,
             ),
         ];
 
-        PortfolioSnapshot::new(date, entries)
+        let exchange_rates = Self::get_exchange_rates(date);
+
+        PortfolioSnapshot::new(date, entries).with_exchange_rates(exchange_rates)
     }
 
     /// Get previous month's snapshot for comparison (fake data)
@@ -85,62 +61,85 @@ impl MockDataService {
                 "Platform A",
                 Decimal::from_str("50000").unwrap(),
                 Decimal::from_str("72000").unwrap(),
-            )
-            .with_usd(
-                Decimal::from_str("2000").unwrap(),
-                Decimal::from_str("2880").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("1850").unwrap(),
-                Decimal::from_str("2664").unwrap(),
+                Currency::CZK,
             ),
             PlatformEntry::new(
                 "Platform B",
-                Decimal::from_str("100000").unwrap(),
-                Decimal::from_str("115000").unwrap(),
-            )
-            .with_eur(
                 Decimal::from_str("4500").unwrap(),
                 Decimal::from_str("5175").unwrap(),
+                Currency::EUR,
             ),
             PlatformEntry::new(
                 "Platform C",
-                Decimal::from_str("75000").unwrap(),
-                Decimal::from_str("92000").unwrap(),
-            )
-            .with_usd(
                 Decimal::from_str("3000").unwrap(),
                 Decimal::from_str("3680").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("2775").unwrap(),
-                Decimal::from_str("3404").unwrap(),
+                Currency::USD,
             ),
             PlatformEntry::new(
                 "Platform D",
                 Decimal::from_str("200000").unwrap(),
                 Decimal::from_str("185000").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("9000").unwrap(),
-                Decimal::from_str("8325").unwrap(),
+                Currency::CZK,
             ),
             PlatformEntry::new(
                 "Platform E",
-                Decimal::from_str("50000").unwrap(),
-                Decimal::from_str("60000").unwrap(),
-            )
-            .with_usd(
                 Decimal::from_str("2000").unwrap(),
                 Decimal::from_str("2400").unwrap(),
-            )
-            .with_eur(
-                Decimal::from_str("1850").unwrap(),
-                Decimal::from_str("2220").unwrap(),
+                Currency::USD,
             ),
         ];
 
-        PortfolioSnapshot::new(date, entries)
+        let exchange_rates = Self::get_exchange_rates(date);
+
+        PortfolioSnapshot::new(date, entries).with_exchange_rates(exchange_rates)
+    }
+
+    /// Get exchange rates for a given date (fake data)
+    fn get_exchange_rates(date: NaiveDate) -> Vec<ExchangeRate> {
+        vec![
+            // USD -> CZK
+            ExchangeRate::new(
+                date,
+                Currency::USD,
+                Currency::CZK,
+                Decimal::from_str("23.5").unwrap(),
+            ),
+            // EUR -> CZK
+            ExchangeRate::new(
+                date,
+                Currency::EUR,
+                Currency::CZK,
+                Decimal::from_str("25.2").unwrap(),
+            ),
+            // CZK -> USD
+            ExchangeRate::new(
+                date,
+                Currency::CZK,
+                Currency::USD,
+                Decimal::from_str("0.0426").unwrap(),
+            ),
+            // CZK -> EUR
+            ExchangeRate::new(
+                date,
+                Currency::CZK,
+                Currency::EUR,
+                Decimal::from_str("0.0397").unwrap(),
+            ),
+            // USD -> EUR
+            ExchangeRate::new(
+                date,
+                Currency::USD,
+                Currency::EUR,
+                Decimal::from_str("0.93").unwrap(),
+            ),
+            // EUR -> USD
+            ExchangeRate::new(
+                date,
+                Currency::EUR,
+                Currency::USD,
+                Decimal::from_str("1.075").unwrap(),
+            ),
+        ]
     }
 
     /// Get primary currency for display
@@ -157,20 +156,24 @@ mod tests {
     fn test_get_latest_snapshot() {
         let snapshot = MockDataService::get_latest_snapshot();
         assert_eq!(snapshot.platform_count(), 5);
-        assert!(snapshot.total_czk > Decimal::ZERO);
+        let total_czk = snapshot.total_value_in_currency(Currency::CZK).unwrap();
+        assert!(total_czk > Decimal::ZERO);
     }
 
     #[test]
     fn test_get_previous_snapshot() {
         let snapshot = MockDataService::get_previous_snapshot();
         assert_eq!(snapshot.platform_count(), 5);
-        assert!(snapshot.total_czk > Decimal::ZERO);
+        let total_czk = snapshot.total_value_in_currency(Currency::CZK).unwrap();
+        assert!(total_czk > Decimal::ZERO);
     }
 
     #[test]
     fn test_snapshots_have_different_values() {
         let latest = MockDataService::get_latest_snapshot();
         let previous = MockDataService::get_previous_snapshot();
-        assert_ne!(latest.total_czk, previous.total_czk);
+        let latest_czk = latest.total_value_in_currency(Currency::CZK).unwrap();
+        let previous_czk = previous.total_value_in_currency(Currency::CZK).unwrap();
+        assert_ne!(latest_czk, previous_czk);
     }
 }
