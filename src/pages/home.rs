@@ -144,6 +144,26 @@ pub fn home() -> Html {
         })
     };
 
+    // Delete snapshot handler
+    let on_delete = {
+        let portfolio = portfolio.clone();
+        Callback::from(move |id: String| {
+            if gloo::dialogs::confirm(&format!(
+                "Are you sure you want to delete this snapshot? This action cannot be undone."
+            )) {
+                portfolio.handle.delete_snapshot.emit(id);
+            }
+        })
+    };
+
+    // Edit snapshot handler
+    let on_edit = {
+        let navigator = navigator.clone();
+        Callback::from(move |id: String| {
+            navigator.push(&Route::Edit { id });
+        })
+    };
+
     html! {
         <div class="container mt-4">
             <div class="d-flex justify-content-between align-items-center mb-4">
@@ -157,6 +177,24 @@ pub fn home() -> Html {
                     {"Add Snapshot"}
                 </button>
             </div>
+
+            // Error message
+            {if let Some(error) = &portfolio.handle.error {
+                html! {
+                    <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                        {error}
+                        <button
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="alert"
+                            aria-label="Close"
+                        ></button>
+                    </div>
+                }
+            } else {
+                html! {}
+            }}
 
             // Summary cards
             <div class="row g-3 mb-4">
@@ -193,6 +231,79 @@ pub fn home() -> Html {
                                 {format!("{} return", DashboardStats::format_percent(stats.total_gain_loss_percent))}
                             </small>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            // Recent Snapshots list
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">{"Recent Snapshots"}</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>{"Date"}</th>
+                                    <th class="amount">{"Platforms"}</th>
+                                    <th class="amount">{"Total Value"}</th>
+                                    <th class="text-end">{"Actions"}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {for portfolio.handle.snapshots().iter().map(|stored| {
+                                    let snapshot = &stored.snapshot;
+                                    let snapshot_id = stored.id.clone();
+                                    let total = snapshot.total_value_in_currency(currency)
+                                        .unwrap_or(rust_decimal::Decimal::ZERO);
+
+                                    let on_edit_click = {
+                                        let on_edit = on_edit.clone();
+                                        let id = snapshot_id.clone();
+                                        Callback::from(move |_| {
+                                            on_edit.emit(id.clone());
+                                        })
+                                    };
+
+                                    let on_delete_click = {
+                                        let on_delete = on_delete.clone();
+                                        let id = snapshot_id.clone();
+                                        Callback::from(move |_| {
+                                            on_delete.emit(id.clone());
+                                        })
+                                    };
+
+                                    html! {
+                                        <tr>
+                                            <td><strong>{snapshot.date.format("%B %d, %Y").to_string()}</strong></td>
+                                            <td class="amount">{snapshot.platform_count()}</td>
+                                            <td class="amount">{DashboardStats::format_currency(&stats, total)}</td>
+                                            <td class="text-end">
+                                                <div class="btn-group btn-group-sm" role="group">
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-outline-primary"
+                                                        onclick={on_edit_click}
+                                                        title="Edit snapshot"
+                                                    >
+                                                        <i class="bi bi-pencil"></i>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-outline-danger"
+                                                        onclick={on_delete_click}
+                                                        title="Delete snapshot"
+                                                    >
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                })}
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>

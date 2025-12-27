@@ -9,6 +9,8 @@ pub enum Route {
     Platforms,
     #[at("/add")]
     Add,
+    #[at("/edit/:id")]
+    Edit { id: String },
     #[not_found]
     #[at("/404")]
     NotFound,

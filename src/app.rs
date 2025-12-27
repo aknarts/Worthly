@@ -39,6 +39,12 @@ fn switch(routes: Route) -> Html {
             </div>
         },
         Route::Add => html! { <Add /> },
+        Route::Edit { id } => html! {
+            <div class="container mt-4">
+                <h2>{"Edit Snapshot"}</h2>
+                <p>{format!("Edit page for snapshot ID: {} (coming in Phase 6)", id)}</p>
+            </div>
+        },
         Route::NotFound => html! { <NotFound /> },
     }
 }
