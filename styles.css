@@ -80,21 +80,25 @@
 [data-theme="dark"] .table tbody tr {
     border-color: var(--border-color);
     background-color: var(--card-bg);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .table tbody td {
     border-color: var(--border-color);
     background-color: var(--card-bg);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .table tfoot {
     border-color: var(--border-color);
     background-color: var(--bg-secondary);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .table tfoot td {
     border-color: var(--border-color);
     background-color: var(--bg-secondary);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .table-hover tbody tr:hover {
