@@ -5,6 +5,7 @@ mod models;
 mod pages;
 mod routes;
 mod services;
+mod utils;
 
 use app::App;
 
