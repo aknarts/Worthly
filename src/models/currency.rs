@@ -1,0 +1,89 @@
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+/// Currency enum for multi-currency support
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Currency {
+    CZK,
+    USD,
+    EUR,
+}
+
+impl Currency {
+    /// Get the currency symbol
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Currency::CZK => "Kč",
+            Currency::USD => "$",
+            Currency::EUR => "€",
+        }
+    }
+
+    /// Get the currency code
+    pub fn code(&self) -> &'static str {
+        match self {
+            Currency::CZK => "CZK",
+            Currency::USD => "USD",
+            Currency::EUR => "EUR",
+        }
+    }
+}
+
+impl fmt::Display for Currency {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.code())
+    }
+}
+
+impl Default for Currency {
+    fn default() -> Self {
+        Currency::CZK
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_currency_symbols() {
+        assert_eq!(Currency::CZK.symbol(), "Kč");
+        assert_eq!(Currency::USD.symbol(), "$");
+        assert_eq!(Currency::EUR.symbol(), "€");
+    }
+
+    #[test]
+    fn test_currency_codes() {
+        assert_eq!(Currency::CZK.code(), "CZK");
+        assert_eq!(Currency::USD.code(), "USD");
+        assert_eq!(Currency::EUR.code(), "EUR");
+    }
+
+    #[test]
+    fn test_currency_display() {
+        assert_eq!(format!("{}", Currency::CZK), "CZK");
+        assert_eq!(format!("{}", Currency::USD), "USD");
+        assert_eq!(format!("{}", Currency::EUR), "EUR");
+    }
+
+    #[test]
+    fn test_currency_default() {
+        assert_eq!(Currency::default(), Currency::CZK);
+    }
+
+    #[test]
+    fn test_currency_serialization() {
+        let czk = Currency::CZK;
+        let json = serde_json::to_string(&czk).unwrap();
+        assert_eq!(json, "\"CZK\"");
+
+        let deserialized: Currency = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized, czk);
+    }
+
+    #[test]
+    fn test_currency_equality() {
+        assert_eq!(Currency::CZK, Currency::CZK);
+        assert_ne!(Currency::CZK, Currency::USD);
+    }
+}

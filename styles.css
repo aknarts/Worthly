@@ -1,0 +1,104 @@
+:root {
+    /* Theme colors for financial data */
+    --gain-color: #198754;
+    --loss-color: #dc3545;
+    --neutral-color: #6c757d;
+
+    /* Currency-specific colors */
+    --czk-color: #0d6efd;
+    --usd-color: #198754;
+    --eur-color: #0dcaf0;
+}
+
+/* Financial number styling */
+.amount {
+    font-family: 'Courier New', monospace;
+    text-align: right;
+}
+
+.gain {
+    color: var(--gain-color);
+}
+
+.loss {
+    color: var(--loss-color);
+}
+
+.gain::before {
+    content: '+';
+}
+
+.percentage {
+    font-size: 0.9em;
+}
+
+/* Currency badges */
+.currency-czk {
+    background-color: var(--czk-color);
+}
+
+.currency-usd {
+    background-color: var(--usd-color);
+}
+
+.currency-eur {
+    background-color: var(--eur-color);
+}
+
+/* Dashboard cards */
+.summary-card {
+    border-left: 4px solid var(--bs-primary);
+    transition: transform 0.2s;
+}
+
+.summary-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+.summary-card .card-title {
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    color: var(--neutral-color);
+}
+
+.summary-card .card-value {
+    font-size: 2rem;
+    font-weight: bold;
+}
+
+/* Platform table styling */
+.platform-table td.amount,
+.platform-table th.amount {
+    text-align: right;
+    font-family: 'Courier New', monospace;
+}
+
+/* Loading state */
+.loading {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 200px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .summary-card .card-value {
+        font-size: 1.5rem;
+    }
+}
+
+/* Navbar customization */
+.navbar-brand {
+    font-weight: bold;
+    font-size: 1.5rem;
+}
+
+/* Footer */
+.app-footer {
+    margin-top: auto;
+    padding: 1rem 0;
+    background-color: #f8f9fa;
+    border-top: 1px solid #dee2e6;
+}
