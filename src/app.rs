@@ -3,7 +3,7 @@ use yew_router::prelude::*;
 
 use crate::components::{Navbar, PortfolioProvider};
 use crate::hooks::use_theme;
-use crate::pages::{Add, Home, NotFound};
+use crate::pages::{Add, Edit, Home, NotFound};
 use crate::routes::Route;
 
 #[function_component(App)]
@@ -39,12 +39,7 @@ fn switch(routes: Route) -> Html {
             </div>
         },
         Route::Add => html! { <Add /> },
-        Route::Edit { id } => html! {
-            <div class="container mt-4">
-                <h2>{"Edit Snapshot"}</h2>
-                <p>{format!("Edit page for snapshot ID: {} (coming in Phase 6)", id)}</p>
-            </div>
-        },
+        Route::Edit { id } => html! { <Edit {id} /> },
         Route::NotFound => html! { <NotFound /> },
     }
 }
