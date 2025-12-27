@@ -1,7 +1,9 @@
 use yew::prelude::*;
+use yew_router::prelude::*;
 
-use crate::models::PlatformEntry;
-use crate::services::MockDataService;
+use crate::components::{use_portfolio_context, EmptyState};
+use crate::models::Currency;
+use crate::routes::Route;
 use crate::utils::DashboardStats;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -30,13 +32,34 @@ impl SortDirection {
 
 #[function_component(Home)]
 pub fn home() -> Html {
-    // Load mock data
-    let current_snapshot = MockDataService::get_latest_snapshot();
-    let previous_snapshot = MockDataService::get_previous_snapshot();
-    let currency = MockDataService::get_primary_currency();
+    let portfolio = use_portfolio_context();
+    let navigator = use_navigator().unwrap();
+
+    // Check if portfolio is empty
+    if portfolio.handle.is_empty() {
+        return html! { <EmptyState /> };
+    }
+
+    // Get latest and previous snapshots
+    let current_snapshot = portfolio
+        .handle
+        .latest_snapshot()
+        .map(|s| &s.snapshot)
+        .unwrap();
+
+    // Get second latest for comparison (or use latest if only one exists)
+    let snapshots = portfolio.handle.snapshots();
+    let previous_snapshot = if snapshots.len() > 1 {
+        &snapshots[1].snapshot
+    } else {
+        current_snapshot
+    };
+
+    // Use user's preferred currency (for now, default to CZK)
+    let currency = Currency::CZK;
 
     // Calculate stats
-    let stats = DashboardStats::calculate(&current_snapshot, &previous_snapshot, currency);
+    let stats = DashboardStats::calculate(current_snapshot, previous_snapshot, currency);
 
     // Sorting state - default to current value descending
     let sort_column = use_state(|| SortColumn::CurrentValue);
@@ -113,9 +136,27 @@ pub fn home() -> Html {
         "loss"
     };
 
+    // Add snapshot button click handler
+    let on_add_click = {
+        let navigator = navigator.clone();
+        Callback::from(move |_| {
+            navigator.push(&Route::Add);
+        })
+    };
+
     html! {
         <div class="container mt-4">
-            <h1 class="mb-4">{"Dashboard"}</h1>
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1 class="mb-0">{"Dashboard"}</h1>
+                <button
+                    type="button"
+                    class="btn btn-primary"
+                    onclick={on_add_click}
+                >
+                    <i class="bi bi-plus-circle me-2"></i>
+                    {"Add Snapshot"}
+                </button>
+            </div>
 
             // Summary cards
             <div class="row g-3 mb-4">
