@@ -1,5 +1,7 @@
 use chrono::{Datelike, NaiveDate};
+use js_sys::{Array, Date as JsDate, Object, Reflect};
 use rust_decimal::Decimal;
+use wasm_bindgen::JsValue;
 
 use crate::models::{Currency, PortfolioSnapshot};
 
@@ -120,6 +122,65 @@ impl DashboardStats {
 /// Helper to get year-to-date start date
 pub fn ytd_start_date(current_date: NaiveDate) -> NaiveDate {
     NaiveDate::from_ymd_opt(current_date.year(), 1, 1).unwrap()
+}
+
+/// Format a date using the browser's locale preferences
+pub fn format_date_locale(date: NaiveDate) -> String {
+    // Convert chrono::NaiveDate to JavaScript Date
+    let js_date = JsDate::new_0();
+    js_date.set_full_year(date.year() as u32);
+    js_date.set_month((date.month() - 1) as u32); // JavaScript months are 0-indexed
+    js_date.set_date(date.day());
+
+    // Create options for date formatting (long format: Month Day, Year)
+    let options = Object::new();
+    let _ = Reflect::set(
+        &options,
+        &JsValue::from_str("year"),
+        &JsValue::from_str("numeric"),
+    );
+    let _ = Reflect::set(
+        &options,
+        &JsValue::from_str("month"),
+        &JsValue::from_str("long"),
+    );
+    let _ = Reflect::set(
+        &options,
+        &JsValue::from_str("day"),
+        &JsValue::from_str("numeric"),
+    );
+
+    // Get browser locale and format the date
+    match format_date_with_intl(&js_date, &options) {
+        Ok(formatted) => formatted,
+        Err(_) => {
+            // Fallback to ISO format if Intl API fails
+            date.format("%Y-%m-%d").to_string()
+        }
+    }
+}
+
+/// Format a date using JavaScript's Intl.DateTimeFormat API
+fn format_date_with_intl(date: &JsDate, options: &Object) -> Result<String, JsValue> {
+    // Get Intl.DateTimeFormat constructor
+    let intl = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("Intl"))?;
+    let date_time_format = js_sys::Reflect::get(&intl, &JsValue::from_str("DateTimeFormat"))?;
+
+    // Create a new DateTimeFormat instance with browser locale
+    let args = Array::new();
+    args.push(&JsValue::undefined()); // undefined = use browser locale
+    args.push(&options.into());
+
+    let formatter = js_sys::Reflect::construct(&date_time_format.into(), &args)?;
+
+    // Format the date
+    let format_method = js_sys::Reflect::get(&formatter, &JsValue::from_str("format"))?;
+    let format_fn: js_sys::Function = format_method.into();
+    let result = format_fn.call1(&formatter, date)?;
+
+    Ok(result
+        .as_string()
+        .unwrap_or_else(|| "Invalid date".to_string()))
 }
 
 #[cfg(test)]

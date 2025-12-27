@@ -4,7 +4,7 @@ use yew_router::prelude::*;
 use crate::components::{use_portfolio_context, EmptyState};
 use crate::models::Currency;
 use crate::routes::Route;
-use crate::utils::DashboardStats;
+use crate::utils::{format_date_locale, DashboardStats};
 
 #[derive(Clone, Copy, PartialEq)]
 enum SortColumn {
@@ -203,7 +203,7 @@ pub fn home() -> Html {
                         <div class="card-body">
                             <h5 class="card-title">{"Total Net Worth"}</h5>
                             <p class="card-value amount">{stats.format_currency(stats.current_value)}</p>
-                            <small class="text-muted">{format!("As of {}", current_snapshot.date.format("%B %d, %Y"))}</small>
+                            <small class="text-muted">{format!("As of {}", format_date_locale(current_snapshot.date))}</small>
                         </div>
                     </div>
                 </div>
@@ -276,7 +276,7 @@ pub fn home() -> Html {
 
                                     html! {
                                         <tr>
-                                            <td><strong>{snapshot.date.format("%B %d, %Y").to_string()}</strong></td>
+                                            <td><strong>{format_date_locale(snapshot.date)}</strong></td>
                                             <td class="amount">{snapshot.platform_count()}</td>
                                             <td class="amount">{DashboardStats::format_currency(&stats, total)}</td>
                                             <td class="text-end">
