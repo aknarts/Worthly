@@ -2,15 +2,18 @@ use yew::prelude::*;
 use yew_router::prelude::*;
 
 use crate::components::Navbar;
+use crate::hooks::use_theme;
 use crate::pages::{Home, NotFound};
 use crate::routes::Route;
 
 #[function_component(App)]
 pub fn app() -> Html {
+    let (_theme, toggle_theme) = use_theme();
+
     html! {
         <BrowserRouter>
             <div class="d-flex flex-column min-vh-100">
-                <Navbar />
+                <Navbar on_toggle_theme={toggle_theme} />
                 <main class="flex-grow-1">
                     <Switch<Route> render={switch} />
                 </main>
