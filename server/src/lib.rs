@@ -3,6 +3,7 @@ use sqlx::mysql::{MySqlConnectOptions, MySqlSslMode};
 use sqlx::ConnectOptions;
 use std::path::Path;
 
+pub mod agent;
 pub mod api;
 pub mod owners;
 pub mod snapshots;

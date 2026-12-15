@@ -39,9 +39,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON worthly.snapshots TO 'worthly_app'@'loca
 GRANT SELECT, INSERT, DELETE ON worthly.valuations TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, DELETE ON worthly.exchange_rates TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE (password_hash) ON worthly.users TO 'worthly_owner'@'localhost';
-GRANT INSERT ON worthly.portfolios TO 'worthly_owner'@'localhost';
-GRANT INSERT ON worthly.portfolio_memberships TO 'worthly_owner'@'localhost';
+GRANT SELECT, INSERT ON worthly.portfolios TO 'worthly_owner'@'localhost';
+GRANT SELECT, INSERT ON worthly.portfolio_memberships TO 'worthly_owner'@'localhost';
 GRANT SELECT, DELETE ON worthly.sessions TO 'worthly_owner'@'localhost';
+GRANT SELECT ON worthly.agent_credentials TO 'worthly_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE (revoked_at) ON worthly.agent_credentials TO 'worthly_owner'@'localhost';
 ```
 
 ## Provision an owner and run the API
@@ -62,6 +64,36 @@ WORTHLY_DATABASE_URL_FILE=/path/to/app-url \
 
 When Trunk serves the frontend on `http://127.0.0.1:8080`, it proxies `/api/` to the backend at `127.0.0.1:8081`. Sign in from the frontend address. For a private HTTPS reverse proxy, set `WORTHLY_ORIGIN` to the exact browser origin and serve the frontend and API on that same origin. The API binds exclusively to loopback. Browser sessions expire after eight hours.
 
+## Local MCP access
+
+The local MCP server runs over standard input and output and calls the Worthly backend on loopback. The backend must be running. Use the host provisioning account to find your portfolio ID and issue one credential per client. Run these commands from the app checkout.
+
+```sh
+export WORTHLY_OWNER_DATABASE_URL_FILE=/path/to/owner-url
+cargo build --locked --manifest-path server/Cargo.toml --bin worthly-mcp --bin worthly-agent
+server/target/debug/worthly-agent portfolios owner
+server/target/debug/worthly-agent issue owner 1 codex write /private/path/worthly-codex.token
+```
+
+Replace `1` with the numeric portfolio ID returned by `portfolios`. A `write` credential allows reads and direct saves. Use `read` for a client that only needs lookup. The command creates a new token file with mode `0600` on Unix. Keep it outside tracked files. Each credential expires after 90 days. Use `worthly-agent list <username> <portfolio-id>` to find credential IDs and `worthly-agent revoke <username> <credential-id>` to revoke access.
+
+Configure Codex with the absolute binary path and the token **file path**. Other stdio MCP clients use the same command and environment variable.
+
+```sh
+codex mcp add worthly --env WORTHLY_MCP_TOKEN_FILE=/private/path/worthly-codex.token -- /absolute/path/server/target/debug/worthly-mcp
+```
+
+Set `WORTHLY_MCP_API_PORT` in the MCP client's environment if the backend listens on a port other than `8081` on `127.0.0.1`. The client needs only its portfolio credential. Keep the provisioning and MySQL credentials with the backend operator. Keep the `/agent` API prefix on loopback when configuring a reverse proxy.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_platforms` | Find account IDs and see whether each is active. Inactive platforms can still receive historical valuations. |
+| `list_snapshot_dates` | Find recorded dates in an optional range. Pass `next_before` as `before` to continue. |
+| `get_status` | Read a date's native balances, invested amounts, manual rates, and revision. |
+| `save_status` | Save an explicit current or historical date. Pass the revision from `get_status` when changing an existing snapshot. |
+
+Supply amounts and rates as decimal strings. A valuation is matched by account ID and currency. Omitted values and exchange-rate pairs keep their stored values. A newly added valuation can leave one of its amounts unknown. If an existing snapshot changed since you read it, fetch the new revision and reconcile before saving. Repeating a save whose supplied values are already present returns the current revision without rewriting the snapshot.
+
 ## Upgrade and recover
 
 Take a verified backup before applying new migrations and keep application writes paused until they succeed. The command applies pending versions and checks previously applied migrations against their recorded checksums. Add a new migration for a schema change.
@@ -72,7 +104,7 @@ If migration reports a failed version, keep the application stopped. Use an admi
 
 ## Integration checks
 
-Use a disposable MySQL 8.4 instance with two empty databases named `worthly_test` and `worthly_upgrade_test`. Apply the migrations and runtime grants above to `worthly_test`. Create the two migration grants for `worthly_upgrade_test` and leave it empty so the test can exercise an upgrade. Point the four variables below at protected URL files using the corresponding accounts and database names.
+Use a disposable MySQL 8.4 instance with three empty databases named `worthly_test`, `worthly_mcp_test`, and `worthly_upgrade_test`. Apply the migrations and runtime grants above to `worthly_test` and `worthly_mcp_test`. Create the two migration grants for `worthly_upgrade_test` and leave it empty so the test can exercise an upgrade. Point the variables below at protected URL files using the corresponding accounts and database names.
 
 | Variable | Account | Database |
 | --- | --- | --- |
@@ -80,6 +112,8 @@ Use a disposable MySQL 8.4 instance with two empty databases named `worthly_test
 | `WORTHLY_TEST_APP_URL_FILE` | Runtime account | `worthly_test` |
 | `WORTHLY_TEST_UPGRADE_ADMIN_URL_FILE` | Test administrator for upgrade fixtures | `worthly_upgrade_test` |
 | `WORTHLY_TEST_UPGRADE_MIGRATION_URL_FILE` | Migration account | `worthly_upgrade_test` |
+| `WORTHLY_TEST_MCP_ADMIN_URL_FILE` | Test administrator for synthetic owners and credentials | `worthly_mcp_test` |
+| `WORTHLY_TEST_MCP_APP_URL_FILE` | Runtime account | `worthly_mcp_test` |
 
 ```sh
 cargo test --locked --manifest-path server/Cargo.toml --test mysql -- --ignored

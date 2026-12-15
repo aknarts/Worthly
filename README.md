@@ -32,6 +32,8 @@ Open the same address and navigate from the dashboard. For a static deployment, 
 
 The backend crate lives in `server/`. See the [database setup and migration guide](server/README.md) for MySQL 8.4 setup, account provisioning, permissions, and recovery.
 
+Use the [local MCP server](server/README.md#local-mcp-access) to read and update current or historical snapshots from Codex or another desktop MCP client.
+
 ## License
 
 [MIT](LICENSE)

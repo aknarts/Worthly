@@ -1,3 +1,4 @@
+mod agent;
 mod portfolio;
 
 use axum::{
@@ -64,25 +65,28 @@ impl AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new().nest(
-        "/api",
-        Router::new()
-            .route("/session", get(session).post(login).delete(logout))
-            .route("/portfolio", get(portfolio::load))
-            .route("/platforms", post(portfolio::change_platforms))
-            .route("/snapshots", post(portfolio::create_snapshot))
-            .route(
-                "/snapshots/{id}",
-                put(portfolio::replace_snapshot).delete(portfolio::delete_snapshot),
-            )
-            .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "Endpoint not found.") })
-            .layer(DefaultBodyLimit::max(128 * 1024))
-            .layer(middleware::from_fn_with_state(
-                state.clone(),
-                browser_boundary,
-            ))
-            .with_state(state),
-    )
+    let agent_routes = agent::router(state.pool.clone());
+    Router::new()
+        .nest(
+            "/api",
+            Router::new()
+                .route("/session", get(session).post(login).delete(logout))
+                .route("/portfolio", get(portfolio::load))
+                .route("/platforms", post(portfolio::change_platforms))
+                .route("/snapshots", post(portfolio::create_snapshot))
+                .route(
+                    "/snapshots/{id}",
+                    put(portfolio::replace_snapshot).delete(portfolio::delete_snapshot),
+                )
+                .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "Endpoint not found.") })
+                .layer(DefaultBodyLimit::max(128 * 1024))
+                .layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    browser_boundary,
+                ))
+                .with_state(state),
+        )
+        .nest("/agent", agent_routes)
 }
 
 async fn browser_boundary(State(state): State<AppState>, request: Request, next: Next) -> Response {
@@ -94,7 +98,10 @@ async fn browser_boundary(State(state): State<AppState>, request: Request, next:
     } else {
         ApiError::new(StatusCode::FORBIDDEN, "Request origin was rejected.").into_response()
     };
-    let mut response = response;
+    private_response(response)
+}
+
+fn private_response(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

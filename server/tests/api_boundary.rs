@@ -47,3 +47,30 @@ async fn mutations_require_the_exact_origin_and_request_header_before_authentica
         assert_eq!(response.status(), status);
     }
 }
+
+#[tokio::test]
+async fn agent_api_rejects_browser_origins_and_requests_without_a_bearer_credential() {
+    let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
+    let unauthorized = app
+        .clone()
+        .oneshot(
+            Request::get("/agent/platforms")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(unauthorized.headers()[header::CACHE_CONTROL], "no-store");
+
+    let browser = app
+        .oneshot(
+            Request::get("/agent/platforms")
+                .header(header::ORIGIN, ORIGIN)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(browser.status(), StatusCode::FORBIDDEN);
+}

@@ -12,7 +12,7 @@ pub enum Currency {
 }
 
 impl Currency {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Czk => "CZK",
             Self::Eur => "EUR",
@@ -99,24 +99,11 @@ impl Snapshots {
         portfolio_id: u64,
         data: &SnapshotData,
     ) -> Result<SnapshotVersion, SnapshotError> {
-        validate(data)?;
         let mut tx = self.pool.begin().await?;
         require_owner(&mut tx, user_id, portfolio_id).await?;
-        let snapshot_id =
-            sqlx::query("INSERT INTO snapshots (portfolio_id, snapshot_date) VALUES (?, ?)")
-                .bind(portfolio_id)
-                .bind(data.date)
-                .execute(&mut *tx)
-                .await
-                .map_err(snapshot_write_error)?
-                .last_insert_id();
-
-        insert_details(&mut tx, portfolio_id, snapshot_id, data).await?;
+        let version = create_in(&mut tx, portfolio_id, data).await?;
         tx.commit().await?;
-        Ok(SnapshotVersion {
-            id: snapshot_id,
-            revision: 1,
-        })
+        Ok(version)
     }
 
     /// Replaces the full snapshot if the expected revision is still current.
@@ -127,44 +114,11 @@ impl Snapshots {
         version: SnapshotVersion,
         data: &SnapshotData,
     ) -> Result<SnapshotVersion, SnapshotError> {
-        validate(data)?;
         let mut tx = self.pool.begin().await?;
         require_owner(&mut tx, user_id, portfolio_id).await?;
-
-        let revision: u64 = sqlx::query_scalar(
-            "SELECT revision FROM snapshots WHERE portfolio_id = ? AND id = ? FOR UPDATE",
-        )
-        .bind(portfolio_id)
-        .bind(version.id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(SnapshotError::NotFound)?;
-        if revision != version.revision {
-            return Err(SnapshotError::StaleRevision);
-        }
-
-        sqlx::query("UPDATE snapshots SET snapshot_date = ?, revision = revision + 1 WHERE portfolio_id = ? AND id = ?")
-            .bind(data.date)
-            .bind(portfolio_id)
-            .bind(version.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(snapshot_write_error)?;
-        sqlx::query("DELETE FROM valuations WHERE snapshot_id = ?")
-            .bind(version.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM exchange_rates WHERE snapshot_id = ?")
-            .bind(version.id)
-            .execute(&mut *tx)
-            .await?;
-
-        insert_details(&mut tx, portfolio_id, version.id, data).await?;
+        let version = replace_in(&mut tx, portfolio_id, version, data).await?;
         tx.commit().await?;
-        Ok(SnapshotVersion {
-            revision: revision + 1,
-            ..version
-        })
+        Ok(version)
     }
 
     /// Reads the snapshot and its details at the same revision.
@@ -225,6 +179,72 @@ impl Snapshots {
     }
 }
 
+/// The caller must authorize access to the portfolio within this transaction.
+pub(crate) async fn create_in(
+    tx: &mut Transaction<'_, MySql>,
+    portfolio_id: u64,
+    data: &SnapshotData,
+) -> Result<SnapshotVersion, SnapshotError> {
+    validate(data)?;
+    let id = sqlx::query("INSERT INTO snapshots (portfolio_id, snapshot_date) VALUES (?, ?)")
+        .bind(portfolio_id)
+        .bind(data.date)
+        .execute(&mut **tx)
+        .await
+        .map_err(snapshot_write_error)?
+        .last_insert_id();
+    insert_details(tx, portfolio_id, id, data).await?;
+    Ok(SnapshotVersion { id, revision: 1 })
+}
+
+/// The caller must authorize access to the portfolio within this transaction.
+pub(crate) async fn replace_in(
+    tx: &mut Transaction<'_, MySql>,
+    portfolio_id: u64,
+    version: SnapshotVersion,
+    data: &SnapshotData,
+) -> Result<SnapshotVersion, SnapshotError> {
+    validate(data)?;
+    let updated = sqlx::query(
+        "UPDATE snapshots SET snapshot_date = ?, revision = revision + 1
+         WHERE portfolio_id = ? AND id = ? AND revision = ?",
+    )
+    .bind(data.date)
+    .bind(portfolio_id)
+    .bind(version.id)
+    .bind(version.revision)
+    .execute(&mut **tx)
+    .await
+    .map_err(snapshot_write_error)?;
+    if updated.rows_affected() == 0 {
+        return match sqlx::query_scalar::<_, u64>(
+            "SELECT id FROM snapshots WHERE portfolio_id = ? AND id = ? FOR SHARE",
+        )
+        .bind(portfolio_id)
+        .bind(version.id)
+        .fetch_optional(&mut **tx)
+        .await?
+        {
+            Some(_) => Err(SnapshotError::StaleRevision),
+            None => Err(SnapshotError::NotFound),
+        };
+    }
+
+    sqlx::query("DELETE FROM valuations WHERE snapshot_id = ?")
+        .bind(version.id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM exchange_rates WHERE snapshot_id = ?")
+        .bind(version.id)
+        .execute(&mut **tx)
+        .await?;
+    insert_details(tx, portfolio_id, version.id, data).await?;
+    Ok(SnapshotVersion {
+        revision: version.revision + 1,
+        ..version
+    })
+}
+
 pub(crate) async fn list(
     tx: &mut Transaction<'_, MySql>,
     portfolio_id: u64,
@@ -246,7 +266,7 @@ pub(crate) async fn list(
     Ok(snapshots)
 }
 
-async fn read_details(
+pub(crate) async fn read_details(
     tx: &mut Transaction<'_, MySql>,
     snapshot_id: u64,
     date: NaiveDate,
@@ -328,7 +348,7 @@ async fn insert_details(
     Ok(())
 }
 
-fn validate(data: &SnapshotData) -> Result<(), SnapshotError> {
+pub(crate) fn validate(data: &SnapshotData) -> Result<(), SnapshotError> {
     if data.valuations.is_empty() {
         return Err(SnapshotError::Invalid("at least one valuation is required"));
     }
