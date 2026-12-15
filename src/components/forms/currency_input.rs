@@ -6,9 +6,9 @@ use yew::prelude::*;
 #[derive(Properties, PartialEq)]
 pub struct CurrencyInputProps {
     /// Current value as Decimal
-    pub value: Decimal,
-    /// Callback when value changes (only called with valid decimals)
-    pub on_change: Callback<Decimal>,
+    pub value: Option<Decimal>,
+    /// Callback when a valid amount is entered or the amount is cleared
+    pub on_change: Callback<Option<Decimal>>,
     /// Label for the input
     pub label: String,
     /// Optional placeholder text
@@ -30,14 +30,14 @@ pub struct CurrencyInputProps {
 
 #[function_component(CurrencyInput)]
 pub fn currency_input(props: &CurrencyInputProps) -> Html {
-    let input_value = use_state(|| props.value.to_string());
+    let input_value = use_state(|| amount_text(props.value));
     let is_valid = use_state(|| true);
 
     // Sync input_value with props.value when it changes externally
     use_effect_with(props.value, {
         let input_value = input_value.clone();
         move |value| {
-            input_value.set(value.to_string());
+            input_value.set(amount_text(*value));
             || ()
         }
     });
@@ -58,14 +58,17 @@ pub fn currency_input(props: &CurrencyInputProps) -> Html {
                 Ok(decimal) => {
                     if decimal >= min {
                         is_valid.set(true);
-                        on_change.emit(decimal);
+                        on_change.emit(Some(decimal));
                     } else {
                         is_valid.set(false);
                     }
                 }
                 Err(_) => {
                     // Allow empty string or partial input like "123."
-                    if value.is_empty() || value.ends_with('.') || value == "-" {
+                    if value.is_empty() {
+                        is_valid.set(true);
+                        on_change.emit(None);
+                    } else if value.ends_with('.') || value == "-" {
                         is_valid.set(true);
                     } else {
                         is_valid.set(false);
@@ -93,13 +96,13 @@ pub fn currency_input(props: &CurrencyInputProps) -> Html {
                     } else {
                         // Reset to previous valid value
                         is_valid.set(true);
-                        input_value.set(value.to_string());
+                        input_value.set(amount_text(value));
                     }
                 }
                 Err(_) => {
                     // Invalid input, reset to previous value
                     is_valid.set(true);
-                    input_value.set(value.to_string());
+                    input_value.set(amount_text(value));
                     on_change.emit(value);
                 }
             }
@@ -141,4 +144,10 @@ pub fn currency_input(props: &CurrencyInputProps) -> Html {
             }}
         </div>
     }
+}
+
+fn amount_text(amount: Option<Decimal>) -> String {
+    amount
+        .map(|amount| amount.normalize().to_string())
+        .unwrap_or_default()
 }

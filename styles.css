@@ -18,7 +18,7 @@
     --card-bg: #ffffff;
 }
 
-[data-theme="dark"] {
+[data-bs-theme="dark"] {
     /* Dark theme colors */
     --bg-primary: #212529;
     --bg-secondary: #343a40;
@@ -32,76 +32,76 @@
     --loss-color: #dc3545;
 }
 
-[data-theme="dark"] body {
+[data-bs-theme="dark"] body {
     background-color: var(--bg-primary);
     color: var(--text-primary);
 }
 
-[data-theme="dark"] .card {
+[data-bs-theme="dark"] .card {
     background-color: var(--card-bg);
     color: var(--text-primary);
     border-color: var(--border-color);
 }
 
-[data-theme="dark"] .navbar {
+[data-bs-theme="dark"] .navbar {
     background-color: var(--bg-secondary) !important;
 }
 
-[data-theme="dark"] .app-footer {
+[data-bs-theme="dark"] .app-footer {
     background-color: var(--bg-secondary);
     border-top-color: var(--border-color);
     color: var(--text-secondary);
 }
 
-[data-theme="dark"] .summary-card {
+[data-bs-theme="dark"] .summary-card {
     background-color: var(--card-bg);
     border-color: var(--border-color);
 }
 
-[data-theme="dark"] .summary-card .card-title {
+[data-bs-theme="dark"] .summary-card .card-title {
     color: var(--text-secondary);
 }
 
-[data-theme="dark"] .text-muted {
+[data-bs-theme="dark"] .text-muted {
     color: var(--text-secondary) !important;
 }
 
-[data-theme="dark"] .table {
+[data-bs-theme="dark"] .table {
     color: var(--text-primary);
     border-color: var(--border-color);
 }
 
-[data-theme="dark"] .table thead th {
+[data-bs-theme="dark"] .table thead th {
     border-color: var(--border-color);
     background-color: var(--bg-secondary);
     color: var(--text-primary);
 }
 
-[data-theme="dark"] .table tbody tr {
+[data-bs-theme="dark"] .table tbody tr {
     border-color: var(--border-color);
     background-color: var(--card-bg);
     color: var(--text-primary);
 }
 
-[data-theme="dark"] .table tbody td {
+[data-bs-theme="dark"] .table tbody td {
     border-color: var(--border-color);
     background-color: var(--card-bg);
     color: var(--text-primary);
 }
 
-[data-theme="dark"] .table tfoot {
+[data-bs-theme="dark"] .table tfoot {
     border-color: var(--border-color);
     background-color: var(--bg-secondary);
     color: var(--text-primary);
 }
 
-[data-theme="dark"] .table tfoot td {
+[data-bs-theme="dark"] .table tfoot td {
     border-color: var(--border-color);
     background-color: var(--bg-secondary);
     color: var(--text-primary);
 }
 
-[data-theme="dark"] .table-hover tbody tr:hover {
+[data-bs-theme="dark"] .table-hover tbody tr:hover {
     background-color: rgba(255, 255, 255, 0.05);
     color: var(--text-primary);
 }
@@ -181,7 +181,7 @@
     background-color: rgba(0, 0, 0, 0.05);
 }
 
-[data-theme="dark"] .platform-table th.sortable:hover {
+[data-bs-theme="dark"] .platform-table th.sortable:hover {
     background-color: rgba(255, 255, 255, 0.1);
 }
 

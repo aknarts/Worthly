@@ -37,24 +37,19 @@ impl Theme {
 /// Hook to manage theme state
 #[hook]
 pub fn use_theme() -> (Theme, Callback<()>) {
-    // Load initial theme from localStorage or default to Light
-    let initial_theme = LocalStorage::get::<String>(THEME_KEY)
-        .ok()
-        .map(|s| Theme::from_str(&s))
-        .unwrap_or(Theme::Light);
+    let theme = use_state(|| {
+        LocalStorage::get::<String>(THEME_KEY)
+            .ok()
+            .map(|value| Theme::from_str(&value))
+            .unwrap_or(Theme::Light)
+    });
 
-    let theme = use_state(|| initial_theme);
-
-    // Apply theme to document
-    use_effect_with(theme.clone(), {
-        let theme = theme.clone();
-        move |_| {
-            if let Some(doc) = window().and_then(|w| w.document()) {
-                if let Some(html) = doc.document_element() {
-                    let _ = html.set_attribute("data-theme", (*theme).as_str());
-                }
-            }
-            || ()
+    use_effect_with(*theme, |theme| {
+        if let Some(html) = window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.document_element())
+        {
+            let _ = html.set_attribute("data-bs-theme", theme.as_str());
         }
     });
 

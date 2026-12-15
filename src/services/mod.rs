@@ -1,3 +1,4 @@
+pub mod backend;
 mod exchange_rate_service;
 mod mock_data;
 mod platform_service;

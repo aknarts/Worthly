@@ -2,6 +2,7 @@ use yew::prelude::*;
 
 use crate::hooks::use_platforms;
 use crate::models::{AssetType, PlatformConfig};
+use crate::services::backend::PlatformChange;
 
 #[function_component(Platforms)]
 pub fn platforms() -> Html {
@@ -78,19 +79,23 @@ pub fn platforms() -> Html {
 
             let platform = PlatformConfig::new(name, *form_asset_type, *form_active);
 
-            if let Some(old_platform) = (*editing).as_ref() {
-                // Update existing
-                platforms_handle
-                    .update_platform
-                    .emit((old_platform.name.clone(), platform));
+            let action = if let Some(old_platform) = (*editing).as_ref() {
+                PlatformChange::Update {
+                    name: old_platform.name.clone(),
+                    platform,
+                }
             } else {
-                // Add new
-                platforms_handle.add_platform.emit(platform);
-            }
-
-            if platforms_handle.error.is_none() {
-                reset_form.emit(());
-            }
+                PlatformChange::Add { platform }
+            };
+            let reset_form = reset_form.clone();
+            platforms_handle.change.emit((
+                action,
+                Callback::from(move |result: Result<(), String>| {
+                    if result.is_ok() {
+                        reset_form.emit(());
+                    }
+                }),
+            ));
         })
     };
 
@@ -114,7 +119,9 @@ pub fn platforms() -> Html {
                 "Are you sure you want to delete platform '{}'? This action cannot be undone.",
                 name
             )) {
-                platforms_handle.delete_platform.emit(name);
+                platforms_handle
+                    .change
+                    .emit((PlatformChange::Delete { name }, Callback::from(|_| ())));
             }
         })
     };
@@ -124,10 +131,18 @@ pub fn platforms() -> Html {
         let platforms_handle = platforms_handle.clone();
 
         Callback::from(move |_| {
-            if gloo::dialogs::confirm(
-                "Are you sure you want to reset all platforms to defaults? This will remove any custom platforms you've added.",
-            ) {
-                platforms_handle.reset_to_defaults.emit(());
+            let message = if platforms_handle.connected_mode {
+                "Restore the default platforms and mark custom platforms inactive? Snapshot history will be kept."
+            } else {
+                "Are you sure you want to reset all platforms to defaults? This will remove any custom platforms you've added."
+            };
+            if gloo::dialogs::confirm(message) {
+                platforms_handle.change.emit((
+                    PlatformChange::Reset {
+                        defaults: PlatformConfig::defaults(),
+                    },
+                    Callback::from(|_| ()),
+                ));
             }
         })
     };
@@ -235,12 +250,12 @@ pub fn platforms() -> Html {
                                                 })
                                             }}
                                         >
-                                            <option selected={*form_asset_type == AssetType::Stock}>{"Stock"}</option>
-                                            <option selected={*form_asset_type == AssetType::Crypto}>{"Cryptocurrency"}</option>
-                                            <option selected={*form_asset_type == AssetType::Realestate}>{"Real Estate"}</option>
-                                            <option selected={*form_asset_type == AssetType::Pension}>{"Pension"}</option>
-                                            <option selected={*form_asset_type == AssetType::Funds}>{"Funds"}</option>
-                                            <option selected={*form_asset_type == AssetType::Saving}>{"Savings Account"}</option>
+                                            <option value="Stock" selected={*form_asset_type == AssetType::Stock}>{"Stock"}</option>
+                                            <option value="Crypto" selected={*form_asset_type == AssetType::Crypto}>{"Cryptocurrency"}</option>
+                                            <option value="Realestate" selected={*form_asset_type == AssetType::Realestate}>{"Real Estate"}</option>
+                                            <option value="Pension" selected={*form_asset_type == AssetType::Pension}>{"Pension"}</option>
+                                            <option value="Funds" selected={*form_asset_type == AssetType::Funds}>{"Funds"}</option>
+                                            <option value="Saving" selected={*form_asset_type == AssetType::Saving}>{"Savings Account"}</option>
                                         </select>
                                     </div>
                                     <div class="col-md-4">
@@ -295,7 +310,7 @@ pub fn platforms() -> Html {
                     <h5 class="mb-0">
                         {"Platforms"}
                         <small class="text-muted ms-2">
-                            {format!("({} total, {} active)", platforms_handle.platforms.len(), platforms_handle.active_platforms.len())}
+                            {format!("({} total, {} active)", platforms_handle.platforms.len(), platforms_handle.active_platform_names.len())}
                         </small>
                     </h5>
                 </div>

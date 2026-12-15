@@ -7,15 +7,13 @@ use crate::models::{Currency, PortfolioSnapshot};
 
 /// Dashboard statistics and calculations
 pub struct DashboardStats {
-    pub current_value: Decimal,
+    pub current_value: Option<Decimal>,
     pub current_currency: Currency,
-    pub monthly_change: Decimal,
-    pub monthly_change_percent: Decimal,
-    pub ytd_change: Decimal,
-    pub ytd_change_percent: Decimal,
-    pub total_invested: Decimal,
-    pub total_gain_loss: Decimal,
-    pub total_gain_loss_percent: Decimal,
+    pub monthly_change: Option<Decimal>,
+    pub monthly_change_percent: Option<Decimal>,
+    pub total_invested: Option<Decimal>,
+    pub total_gain_loss: Option<Decimal>,
+    pub total_gain_loss_percent: Option<Decimal>,
 }
 
 impl DashboardStats {
@@ -25,52 +23,40 @@ impl DashboardStats {
         previous: &PortfolioSnapshot,
         currency: Currency,
     ) -> Self {
-        // Use Option and unwrap_or to handle missing exchange rates gracefully
-        let current_value = current
-            .total_value_in_currency(currency)
-            .unwrap_or(Decimal::ZERO);
-        let previous_value = previous
-            .total_value_in_currency(currency)
-            .unwrap_or(Decimal::ZERO);
-        let total_invested = current
-            .total_invested_in_currency(currency)
-            .unwrap_or(Decimal::ZERO);
-
-        // Monthly change
-        let monthly_change = current_value - previous_value;
-        let monthly_change_percent = if previous_value > Decimal::ZERO {
-            (monthly_change / previous_value) * Decimal::from(100)
-        } else {
-            Decimal::ZERO
-        };
-
-        // YTD change (for now, use previous as base - in real impl would use Jan 1st snapshot)
-        let ytd_change = monthly_change; // Simplified for mock
-        let ytd_change_percent = monthly_change_percent; // Simplified for mock
-
-        // Total gain/loss
-        let total_gain_loss = current
-            .total_profit_loss_in_currency(currency)
-            .unwrap_or(Decimal::ZERO);
-        let total_gain_loss_percent = current
-            .total_profit_loss_percent(currency)
-            .unwrap_or(Decimal::ZERO);
+        let current_value = current.total_value_in_currency(currency);
+        let previous_value = previous.total_value_in_currency(currency);
+        let monthly_change = current_value
+            .zip(previous_value)
+            .and_then(|(current, previous)| current.checked_sub(previous));
+        let monthly_change_percent =
+            monthly_change
+                .zip(previous_value)
+                .and_then(|(change, previous)| {
+                    if previous > Decimal::ZERO {
+                        change
+                            .checked_div(previous)?
+                            .checked_mul(Decimal::from(100))
+                    } else {
+                        Some(Decimal::ZERO)
+                    }
+                });
 
         Self {
             current_value,
             current_currency: currency,
             monthly_change,
             monthly_change_percent,
-            ytd_change,
-            ytd_change_percent,
-            total_invested,
-            total_gain_loss,
-            total_gain_loss_percent,
+            total_invested: current.total_invested_in_currency(currency),
+            total_gain_loss: current.total_profit_loss_in_currency(currency),
+            total_gain_loss_percent: current.total_profit_loss_percent(currency),
         }
     }
 
     /// Format a decimal as currency string
-    pub fn format_currency(&self, amount: Decimal) -> String {
+    pub fn format_currency(&self, amount: Option<Decimal>) -> String {
+        let Some(amount) = amount else {
+            return "Unavailable".to_owned();
+        };
         format!(
             "{} {}",
             Self::format_decimal(amount),
@@ -116,6 +102,12 @@ impl DashboardStats {
         let formatted = Self::format_decimal(percent.abs());
         let sign = if percent >= Decimal::ZERO { "+" } else { "-" };
         format!("{}{}%", sign, formatted)
+    }
+
+    pub fn format_optional_percent(percent: Option<Decimal>) -> String {
+        percent
+            .map(Self::format_percent)
+            .unwrap_or_else(|| "Unavailable".to_owned())
     }
 }
 

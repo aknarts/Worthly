@@ -1,7 +1,9 @@
+use rust_decimal::Decimal;
 use yew::prelude::*;
 use yew_router::prelude::*;
 
 use crate::components::{use_portfolio_context, AllocationChart, EmptyState, NetWorthChart};
+use crate::hooks::SnapshotChange;
 use crate::models::{Currency, StoredSnapshot};
 use crate::routes::Route;
 use crate::utils::{format_date_locale, DashboardStats};
@@ -34,6 +36,8 @@ impl SortDirection {
 pub fn home() -> Html {
     let portfolio = use_portfolio_context();
     let navigator = use_navigator().unwrap();
+    let sort_column = use_state(|| SortColumn::CurrentValue);
+    let sort_direction = use_state(|| SortDirection::Desc);
 
     // Check if portfolio is empty
     if portfolio.handle.is_empty() {
@@ -61,10 +65,6 @@ pub fn home() -> Html {
     // Calculate stats
     let stats = DashboardStats::calculate(current_snapshot, previous_snapshot, currency);
 
-    // Sorting state - default to current value descending
-    let sort_column = use_state(|| SortColumn::CurrentValue);
-    let sort_direction = use_state(|| SortDirection::Desc);
-
     // Sort entries (convert to display currency for comparison)
     let mut sorted_entries = current_snapshot.entries.clone();
     let col = *sort_column;
@@ -75,21 +75,13 @@ pub fn home() -> Html {
         let cmp = match col {
             SortColumn::Platform => a.platform.cmp(&b.platform),
             SortColumn::Invested => {
-                let a_val = a
-                    .invested_in_currency(currency, rates)
-                    .unwrap_or(rust_decimal::Decimal::ZERO);
-                let b_val = b
-                    .invested_in_currency(currency, rates)
-                    .unwrap_or(rust_decimal::Decimal::ZERO);
+                let a_val = a.invested_in_currency(currency, rates);
+                let b_val = b.invested_in_currency(currency, rates);
                 a_val.cmp(&b_val)
             }
             SortColumn::CurrentValue => {
-                let a_val = a
-                    .current_value_in_currency(currency, rates)
-                    .unwrap_or(rust_decimal::Decimal::ZERO);
-                let b_val = b
-                    .current_value_in_currency(currency, rates)
-                    .unwrap_or(rust_decimal::Decimal::ZERO);
+                let a_val = a.current_value_in_currency(currency, rates);
+                let b_val = b.current_value_in_currency(currency, rates);
                 a_val.cmp(&b_val)
             }
             SortColumn::GainLoss => {
@@ -124,17 +116,8 @@ pub fn home() -> Html {
         }
     };
 
-    // Determine change classes (gain/loss)
-    let monthly_change_class = if stats.monthly_change >= rust_decimal::Decimal::ZERO {
-        "gain"
-    } else {
-        "loss"
-    };
-    let ytd_change_class = if stats.ytd_change >= rust_decimal::Decimal::ZERO {
-        "gain"
-    } else {
-        "loss"
-    };
+    let monthly_change_class = change_class(stats.monthly_change);
+    let total_gain_class = change_class(stats.total_gain_loss);
 
     // Add snapshot button click handler
     let on_add_click = {
@@ -151,7 +134,10 @@ pub fn home() -> Html {
             if gloo::dialogs::confirm(&format!(
                 "Are you sure you want to delete this snapshot? This action cannot be undone."
             )) {
-                portfolio.handle.delete_snapshot.emit(id);
+                portfolio
+                    .handle
+                    .change
+                    .emit((SnapshotChange::Delete(id), Callback::from(|_| ())));
             }
         })
     };
@@ -215,7 +201,7 @@ pub fn home() -> Html {
                                 {stats.format_currency(stats.monthly_change)}
                             </p>
                             <small class="text-muted">
-                                {format!("{} vs last month", DashboardStats::format_percent(stats.monthly_change_percent))}
+                                {stats.monthly_change_percent.map(|percent| format!("{} vs last month", DashboardStats::format_percent(percent)))}
                             </small>
                         </div>
                     </div>
@@ -224,11 +210,11 @@ pub fn home() -> Html {
                     <div class="card summary-card">
                         <div class="card-body">
                             <h5 class="card-title">{"Total Gain/Loss"}</h5>
-                            <p class={classes!("card-value", "amount", ytd_change_class)}>
+                            <p class={classes!("card-value", "amount", total_gain_class)}>
                                 {stats.format_currency(stats.total_gain_loss)}
                             </p>
                             <small class="text-muted">
-                                {format!("{} return", DashboardStats::format_percent(stats.total_gain_loss_percent))}
+                                {stats.total_gain_loss_percent.map(|percent| format!("{} return", DashboardStats::format_percent(percent)))}
                             </small>
                         </div>
                     </div>
@@ -255,8 +241,7 @@ pub fn home() -> Html {
                                 {for portfolio.handle.snapshots().iter().map(|stored| {
                                     let snapshot = &stored.snapshot;
                                     let snapshot_id = stored.id.clone();
-                                    let total = snapshot.total_value_in_currency(currency)
-                                        .unwrap_or(rust_decimal::Decimal::ZERO);
+                                    let total = snapshot.total_value_in_currency(currency);
 
                                     let on_edit_click = {
                                         let on_edit = on_edit.clone();
@@ -329,10 +314,11 @@ pub fn home() -> Html {
                             <h5 class="mb-0">{"Platform Allocation"}</h5>
                         </div>
                         <div class="card-body">
-                            <AllocationChart
-                                snapshot={current_snapshot.clone()}
-                                currency={currency}
-                            />
+                            {if stats.current_value.is_some() {
+                                html! { <AllocationChart snapshot={current_snapshot.clone()} {currency} /> }
+                            } else {
+                                html! { <p class="text-muted">{"Allocation is unavailable until values and exchange rates are complete."}</p> }
+                            }}
                         </div>
                     </div>
                 </div>
@@ -417,14 +403,11 @@ pub fn home() -> Html {
                             <tbody>
                                 {for sorted_entries.iter().map(|entry| {
                                     // Convert values to display currency
-                                    let invested = entry.invested_in_currency(currency, rates).unwrap_or(rust_decimal::Decimal::ZERO);
-                                    let current_value = entry.current_value_in_currency(currency, rates).unwrap_or(rust_decimal::Decimal::ZERO);
-                                    let gain_loss = current_value - invested;
-                                    let gain_loss_class = if gain_loss >= rust_decimal::Decimal::ZERO {
-                                        "gain"
-                                    } else {
-                                        "loss"
-                                    };
+                                    let invested = entry.invested_in_currency(currency, rates);
+                                    let current_value = entry.current_value_in_currency(currency, rates);
+                                    let gain_loss = current_value.zip(invested)
+                                        .and_then(|(current, invested)| current.checked_sub(invested));
+                                    let gain_loss_class = change_class(gain_loss);
 
                                     html! {
                                         <tr>
@@ -435,7 +418,7 @@ pub fn home() -> Html {
                                                 {DashboardStats::format_currency(&stats, gain_loss)}
                                             </td>
                                             <td class={classes!("amount", gain_loss_class)}>
-                                                {DashboardStats::format_percent(entry.profit_loss_percent())}
+                                                {DashboardStats::format_optional_percent(entry.profit_loss_percent())}
                                             </td>
                                         </tr>
                                     }
@@ -446,11 +429,11 @@ pub fn home() -> Html {
                                     <td>{"Total"}</td>
                                     <td class="amount">{stats.format_currency(stats.total_invested)}</td>
                                     <td class="amount">{stats.format_currency(stats.current_value)}</td>
-                                    <td class={classes!("amount", if stats.total_gain_loss >= rust_decimal::Decimal::ZERO { "gain" } else { "loss" })}>
+                                    <td class={classes!("amount", total_gain_class)}>
                                         {stats.format_currency(stats.total_gain_loss)}
                                     </td>
-                                    <td class={classes!("amount", if stats.total_gain_loss >= rust_decimal::Decimal::ZERO { "gain" } else { "loss" })}>
-                                        {DashboardStats::format_percent(stats.total_gain_loss_percent)}
+                                    <td class={classes!("amount", total_gain_class)}>
+                                        {DashboardStats::format_optional_percent(stats.total_gain_loss_percent)}
                                     </td>
                                 </tr>
                             </tfoot>
@@ -460,4 +443,14 @@ pub fn home() -> Html {
             </div>
         </div>
     }
+}
+
+fn change_class(amount: Option<Decimal>) -> Option<&'static str> {
+    amount.map(|amount| {
+        if amount >= Decimal::ZERO {
+            "gain"
+        } else {
+            "loss"
+        }
+    })
 }

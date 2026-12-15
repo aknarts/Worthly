@@ -3,6 +3,8 @@ use sqlx::mysql::{MySqlConnectOptions, MySqlSslMode};
 use sqlx::ConnectOptions;
 use std::path::Path;
 
+pub mod api;
+pub mod owners;
 pub mod snapshots;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();

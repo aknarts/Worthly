@@ -10,6 +10,7 @@ pub struct ExchangeRate {
     pub date: NaiveDate,
     pub from_currency: Currency,
     pub to_currency: Currency,
+    #[serde(serialize_with = "rust_decimal::serde::str::serialize")]
     pub rate: Decimal,
 }
 

@@ -79,6 +79,9 @@ pub struct SnapshotFormProps {
     pub on_cancel: Callback<()>,
     /// List of available platforms
     pub platforms: Vec<String>,
+    /// Permit third-party exchange rate lookups in browser storage mode.
+    #[prop_or(true)]
+    pub lookup_rates: bool,
     /// Function to check if a snapshot exists for a given date (returns true if exists)
     pub date_exists: Rc<dyn Fn(NaiveDate, bool) -> bool>, // (date, is_editing) -> bool
     /// All existing snapshots (for calculating average exchange rates)
@@ -90,6 +93,7 @@ impl PartialEq for SnapshotFormProps {
     fn eq(&self, other: &Self) -> bool {
         self.snapshot == other.snapshot
             && self.platforms == other.platforms
+            && self.lookup_rates == other.lookup_rates
             && self.all_snapshots == other.all_snapshots
         // Skip comparing callbacks and function pointers
     }
@@ -139,11 +143,26 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     let average_rates = calculate_average_rates(&props.all_snapshots);
 
     // Get required currency pairs
-    let required_pairs = Currency::required_pairs();
+    let required_pairs = if props.lookup_rates {
+        Currency::required_pairs()
+    } else {
+        Currency::all()
+            .into_iter()
+            .flat_map(|from| {
+                Currency::all()
+                    .into_iter()
+                    .filter(move |to| *to != from)
+                    .map(move |to| (from, to))
+            })
+            .collect()
+    };
 
     // Manual rate input state - initialize with averages or defaults
     let manual_rates = use_state(|| {
         let mut rates = std::collections::HashMap::new();
+        if !props.lookup_rates {
+            return rates;
+        }
         for (from, to) in &required_pairs {
             let rate = average_rates
                 .get(&(*from, *to))
@@ -235,6 +254,8 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
         let is_fetching_rates = is_fetching_rates.clone();
         let fetch_error = fetch_error.clone();
         let show_manual = show_manual_rates.clone();
+        let original_date = props.snapshot.as_ref().map(|snapshot| snapshot.date);
+        let lookup_rates = props.lookup_rates;
 
         Callback::from(move |e: SubmitEvent| {
             e.prevent_default();
@@ -251,7 +272,17 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
 
             let date_value = *date;
             let entries_value = (*entries).clone();
-            let exchange_rates_handle = exchange_rates.clone();
+            if original_date == Some(date_value) && !exchange_rates.is_empty() {
+                on_submit_callback.emit(
+                    PortfolioSnapshot::new(date_value, entries_value)
+                        .with_exchange_rates((*exchange_rates).clone()),
+                );
+                return;
+            }
+            if !lookup_rates {
+                show_manual.set(true);
+                return;
+            }
             let on_submit = on_submit_callback.clone();
             let is_fetching = is_fetching_rates.clone();
             let error = fetch_error.clone();
@@ -294,11 +325,16 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     let on_manual_rate_change = {
         let manual_rates = manual_rates.clone();
         Callback::from(move |(pair, value): ((Currency, Currency), String)| {
-            if let Ok(decimal_value) = Decimal::from_str(&value) {
-                let mut new_rates = (*manual_rates).clone();
+            let mut new_rates = (*manual_rates).clone();
+            if let Some(decimal_value) = Decimal::from_str(&value)
+                .ok()
+                .filter(|rate| *rate > Decimal::ZERO)
+            {
                 new_rates.insert(pair, decimal_value);
-                manual_rates.set(new_rates);
+            } else {
+                new_rates.remove(&pair);
             }
+            manual_rates.set(new_rates);
         })
     };
 
@@ -434,15 +470,17 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 <div class="mb-3">
                                     <strong>
                                         <i class="bi bi-exclamation-triangle me-2"></i>
-                                        {"Exchange Rate Fetch Failed"}
+                                        {if props.lookup_rates { "Exchange Rate Fetch Failed" } else { "Exchange Rates" }}
                                     </strong>
-                                    <p class="mb-2 mt-2">
-                                        <small>{(*fetch_error).as_ref().map(|e| e.as_str()).unwrap_or("Unknown error")}</small>
-                                    </p>
+                                    {fetch_error.as_ref().map(|error| html! {
+                                        <p class="mb-2 mt-2"><small>{error}</small></p>
+                                    }).unwrap_or_default()}
                                     <p class="mb-3">
                                         <small>
                                             {"Enter exchange rates manually or skip to save without rates."}
-                                            {if !average_rates.is_empty() {
+                                            {if !props.lookup_rates {
+                                                ""
+                                            } else if !average_rates.is_empty() {
                                                 " Values below are pre-filled with averages from your existing snapshots."
                                             } else {
                                                 " Default rates are shown below."
@@ -454,14 +492,14 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 <div class="row g-3 mb-3">
                                     {for required_pairs.iter().map(|(from, to)| {
                                         let pair = (*from, *to);
-                                        let current_rate = manual_rates.get(&pair).copied().unwrap_or(Decimal::ONE);
+                                        let current_rate = manual_rates.get(&pair).map(ToString::to_string).unwrap_or_default();
                                         let avg_rate = average_rates.get(&pair);
                                         let input_id = format!("manual-{}-{}", from.code(), to.code());
 
                                         let on_change = {
                                             let on_manual_rate_change = on_manual_rate_change.clone();
                                             let pair = pair;
-                                            Callback::from(move |e: Event| {
+                                            Callback::from(move |e: InputEvent| {
                                                 let input: HtmlInputElement = e.target_unchecked_into();
                                                 on_manual_rate_change.emit((pair, input.value()));
                                             })
@@ -474,17 +512,20 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                                 </label>
                                                 <input
                                                     type="number"
-                                                    step="0.0001"
+                                                    step="any"
+                                                    min="0"
                                                     class="form-control"
                                                     id={input_id}
-                                                    value={current_rate.to_string()}
-                                                    onchange={on_change}
+                                                    value={current_rate}
+                                                    oninput={on_change}
                                                 />
                                                 <small class="form-text text-muted">
                                                     {if let Some(&avg) = avg_rate {
                                                         format!("Average from existing: {:.4}", avg)
-                                                    } else {
+                                                    } else if props.lookup_rates {
                                                         "No historical data (using default)".to_string()
+                                                    } else {
+                                                        String::new()
                                                     }}
                                                 </small>
                                             </div>
@@ -497,6 +538,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                         type="button"
                                         class="btn btn-sm btn-success"
                                         onclick={on_submit_with_manual_rates}
+                                        disabled={date_error.is_some() || manual_rates.is_empty() || entries.iter().any(|entry| entry.platform.is_empty())}
                                     >
                                         <i class="bi bi-check-circle me-1"></i>
                                         {"Save with These Rates"}
@@ -505,13 +547,14 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                         type="button"
                                         class="btn btn-sm btn-outline-secondary"
                                         onclick={on_skip_manual_rates}
+                                        disabled={date_error.is_some() || entries.iter().any(|entry| entry.platform.is_empty())}
                                     >
                                         {"Skip & Save Without Rates"}
                                     </button>
                                 </div>
                             </div>
                         }
-                    } else {
+                    } else if props.lookup_rates {
                         html! {
                             <div class="alert alert-info">
                                 <small>
@@ -523,6 +566,8 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 </small>
                             </div>
                         }
+                    } else {
+                        html! {}
                     }}
                 </div>
 

@@ -39,17 +39,16 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
                     .map(|s| format_date_locale(s.snapshot.date))
                     .collect();
 
-                let data: Vec<f64> = sorted_snapshots
+                let data = sorted_snapshots
                     .iter()
                     .map(|s| {
                         s.snapshot
                             .total_value_in_currency(currency)
-                            .unwrap_or_default()
-                            .to_string()
-                            .parse::<f64>()
-                            .unwrap_or(0.0)
+                            .and_then(|value| value.to_string().parse::<f64>().ok())
+                            .map(JsValue::from_f64)
+                            .unwrap_or(JsValue::NULL)
                     })
-                    .collect();
+                    .collect::<js_sys::Array>();
 
                 // Create Chart.js config
                 let config = js_sys::Object::new();
@@ -74,9 +73,7 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
                 )
                 .ok();
 
-                let data_array =
-                    js_sys::Array::from_iter(data.iter().map(|&v| JsValue::from_f64(v)));
-                js_sys::Reflect::set(&dataset, &"data".into(), &data_array).ok();
+                js_sys::Reflect::set(&dataset, &"data".into(), &data).ok();
 
                 js_sys::Reflect::set(&dataset, &"borderColor".into(), &"rgb(75, 192, 192)".into())
                     .ok();

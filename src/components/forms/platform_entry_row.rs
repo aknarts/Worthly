@@ -57,7 +57,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
     let on_invested_change = {
         let on_change = props.on_change.clone();
         let entry = entry.clone();
-        Callback::from(move |value: Decimal| {
+        Callback::from(move |value: Option<Decimal>| {
             let new_entry = PlatformEntry {
                 invested_amount: value,
                 ..entry.clone()
@@ -69,7 +69,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
     let on_current_value_change = {
         let on_change = props.on_change.clone();
         let entry = entry.clone();
-        Callback::from(move |value: Decimal| {
+        Callback::from(move |value: Option<Decimal>| {
             let new_entry = PlatformEntry {
                 current_value_amount: value,
                 ..entry.clone()
@@ -86,23 +86,19 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
     };
 
     // Calculate gain/loss for preview
-    let gain_loss = entry.current_value_amount - entry.invested_amount;
-    let percent = if entry.invested_amount > Decimal::ZERO {
-        (gain_loss / entry.invested_amount) * Decimal::from(100)
-    } else {
-        Decimal::ZERO
+    let gain_loss_class = entry.profit_loss().map(|gain| {
+        if gain >= Decimal::ZERO {
+            "text-success"
+        } else {
+            "text-danger"
+        }
+    });
+    let gain_loss_text = match (entry.profit_loss(), entry.profit_loss_percent()) {
+        (Some(gain), Some(percent)) => {
+            format!("{} {} ({:+.2}%)", gain, entry.currency.symbol(), percent)
+        }
+        _ => "Unavailable".to_owned(),
     };
-    let gain_loss_class = if gain_loss >= Decimal::ZERO {
-        "text-success"
-    } else {
-        "text-danger"
-    };
-    let gain_loss_text = format!(
-        "{} {} ({:+.2}%)",
-        gain_loss,
-        entry.currency.symbol(),
-        percent
-    );
 
     html! {
         <div class="card mb-3">
@@ -116,14 +112,13 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                         </label>
                         <select
                             class="form-select"
-                            value={entry.platform.clone()}
                             onchange={on_platform_change}
                             required={true}
                         >
-                            <option value="" disabled={true}>{"Select platform..."}</option>
+                            <option value="" disabled={true} selected={entry.platform.is_empty()}>{"Select platform..."}</option>
                             {for props.platforms.iter().map(|platform| {
                                 html! {
-                                    <option value={platform.clone()}>
+                                    <option value={platform.clone()} selected={*platform == entry.platform}>
                                         {platform}
                                     </option>
                                 }
@@ -139,13 +134,12 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                         </label>
                         <select
                             class="form-select"
-                            value={entry.currency.code()}
                             onchange={on_currency_change}
                             required={true}
                         >
-                            <option value="CZK">{"CZK"}</option>
-                            <option value="USD">{"USD"}</option>
-                            <option value="EUR">{"EUR"}</option>
+                            {for Currency::all().into_iter().map(|currency| html! {
+                                <option value={currency.code()} selected={currency == entry.currency}>{currency.code()}</option>
+                            })}
                         </select>
                     </div>
 
@@ -155,7 +149,8 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                             value={entry.invested_amount}
                             on_change={on_invested_change}
                             label="Invested"
-                            required={true}
+                            placeholder="Unknown"
+                            id={format!("invested-{index}")}
                             min={Decimal::ZERO}
                         />
                     </div>
@@ -166,7 +161,8 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                             value={entry.current_value_amount}
                             on_change={on_current_value_change}
                             label="Current Value"
-                            required={true}
+                            placeholder="Unknown"
+                            id={format!("current-value-{index}")}
                             min={Decimal::ZERO}
                         />
                     </div>
@@ -195,7 +191,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                     <div class="col-12">
                         <small class="text-muted">
                             {"Gain/Loss: "}
-                            <span class={gain_loss_class}>
+                            <span class={classes!(gain_loss_class)}>
                                 {gain_loss_text}
                             </span>
                         </small>

@@ -4,7 +4,7 @@ use yew::prelude::*;
 use yew_router::prelude::*;
 
 use crate::components::{use_portfolio_context, SnapshotForm};
-use crate::hooks::use_platforms;
+use crate::hooks::{use_platforms, SnapshotChange};
 use crate::models::PortfolioSnapshot;
 use crate::routes::Route;
 
@@ -14,7 +14,6 @@ pub fn add() -> Html {
     let portfolio = use_portfolio_context();
     let platforms_handle = use_platforms();
     let error = use_state(|| None::<String>);
-    let success = use_state(|| false);
 
     // Function to check if a date exists
     let date_exists = {
@@ -24,31 +23,22 @@ pub fn add() -> Html {
         }) as Rc<dyn Fn(NaiveDate, bool) -> bool>
     };
 
-    // Handle form submission
     let on_submit = {
-        let portfolio = portfolio.clone();
+        let change = portfolio.handle.change.clone();
         let error = error.clone();
-        let success = success.clone();
         let navigator = navigator.clone();
 
         Callback::from(move |snapshot: PortfolioSnapshot| {
             error.set(None);
-
-            // Add snapshot using the portfolio context
-            portfolio.handle.add_snapshot.emit(snapshot);
-
-            // Check if there was an error
-            if let Some(err) = &portfolio.handle.error {
-                error.set(Some(err.clone()));
-            } else {
-                success.set(true);
-                // Navigate back to home after a brief delay
-                let navigator = navigator.clone();
-                gloo::timers::callback::Timeout::new(500, move || {
-                    navigator.push(&Route::Home);
-                })
-                .forget();
-            }
+            let error = error.clone();
+            let navigator = navigator.clone();
+            change.emit((
+                SnapshotChange::Add(snapshot),
+                Callback::from(move |result| match result {
+                    Ok(()) => navigator.push(&Route::Home),
+                    Err(message) => error.set(Some(message)),
+                }),
+            ));
         })
     };
 
@@ -69,18 +59,6 @@ pub fn add() -> Html {
                 <div class="col-lg-10">
                     <h2 class="mb-4">{"Add New Portfolio Snapshot"}</h2>
 
-                    // Success message
-                    {if *success {
-                        html! {
-                            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                                <i class="bi bi-check-circle-fill me-2"></i>
-                                {"Snapshot added successfully! Redirecting..."}
-                            </div>
-                        }
-                    } else {
-                        html! {}
-                    }}
-
                     // Error message
                     {if let Some(err) = (*error).as_ref() {
                         html! {
@@ -99,14 +77,23 @@ pub fn add() -> Html {
                         html! {}
                     }}
 
-                    // Form
-                    <SnapshotForm
-                        on_submit={on_submit}
-                        on_cancel={on_cancel}
-                        platforms={platforms}
-                        date_exists={date_exists.clone()}
-                        all_snapshots={portfolio.handle.snapshots().iter().map(|s| s.snapshot.clone()).collect::<Vec<_>>()}
-                    />
+                    {if platforms.is_empty() {
+                        html! {
+                            <p>{"Add an active platform on the "}<Link<Route> to={Route::Platforms}>{"Platforms"}</Link<Route>>
+                                {" page before saving a snapshot."}</p>
+                        }
+                    } else {
+                        html! {
+                            <SnapshotForm
+                                on_submit={on_submit}
+                                on_cancel={on_cancel}
+                                platforms={platforms}
+                                lookup_rates={!portfolio.handle.connected_mode}
+                                date_exists={date_exists.clone()}
+                                all_snapshots={portfolio.handle.snapshots().iter().map(|s| s.snapshot.clone()).collect::<Vec<_>>()}
+                            />
+                        }
+                    }}
                 </div>
             </div>
         </div>

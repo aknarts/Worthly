@@ -11,9 +11,11 @@ pub struct PlatformEntry {
     /// Platform name
     pub platform: String,
     /// Amount invested in native currency
-    pub invested_amount: Decimal,
+    #[serde(serialize_with = "rust_decimal::serde::str_option::serialize")]
+    pub invested_amount: Option<Decimal>,
     /// Current value in native currency
-    pub current_value_amount: Decimal,
+    #[serde(serialize_with = "rust_decimal::serde::str_option::serialize")]
+    pub current_value_amount: Option<Decimal>,
     /// Native currency of this platform
     pub currency: Currency,
 }
@@ -28,23 +30,26 @@ impl PlatformEntry {
     ) -> Self {
         Self {
             platform: platform.into(),
-            invested_amount,
-            current_value_amount,
+            invested_amount: Some(invested_amount),
+            current_value_amount: Some(current_value_amount),
             currency,
         }
     }
 
     /// Get profit/loss in native currency
-    pub fn profit_loss(&self) -> Decimal {
-        self.current_value_amount - self.invested_amount
+    pub fn profit_loss(&self) -> Option<Decimal> {
+        self.current_value_amount?
+            .checked_sub(self.invested_amount?)
     }
 
     /// Get profit/loss percentage
-    pub fn profit_loss_percent(&self) -> Decimal {
-        if self.invested_amount > Decimal::ZERO {
-            (self.profit_loss() / self.invested_amount) * Decimal::from(100)
+    pub fn profit_loss_percent(&self) -> Option<Decimal> {
+        let invested = self.invested_amount?;
+        let gain = self.profit_loss()?;
+        if invested > Decimal::ZERO {
+            gain.checked_div(invested)?.checked_mul(Decimal::from(100))
         } else {
-            Decimal::ZERO
+            Some(Decimal::ZERO)
         }
     }
 
@@ -54,7 +59,7 @@ impl PlatformEntry {
         target_currency: Currency,
         rates: &[ExchangeRate],
     ) -> Option<Decimal> {
-        self.convert_amount(self.invested_amount, target_currency, rates)
+        self.convert_amount(self.invested_amount?, target_currency, rates)
     }
 
     /// Convert current value to target currency using exchange rates
@@ -63,7 +68,7 @@ impl PlatformEntry {
         target_currency: Currency,
         rates: &[ExchangeRate],
     ) -> Option<Decimal> {
-        self.convert_amount(self.current_value_amount, target_currency, rates)
+        self.convert_amount(self.current_value_amount?, target_currency, rates)
     }
 
     /// Convert an amount from this entry's currency to target currency
@@ -82,7 +87,7 @@ impl PlatformEntry {
             .iter()
             .find(|r| r.from_currency == self.currency && r.to_currency == target_currency)?;
 
-        Some(rate.convert(amount))
+        amount.checked_mul(rate.rate)
     }
 }
 
@@ -118,7 +123,7 @@ impl PortfolioSnapshot {
         let mut total = Decimal::ZERO;
         for entry in &self.entries {
             let value = entry.current_value_in_currency(currency, &self.exchange_rates)?;
-            total += value;
+            total = total.checked_add(value)?;
         }
         Some(total)
     }
@@ -128,7 +133,7 @@ impl PortfolioSnapshot {
         let mut total = Decimal::ZERO;
         for entry in &self.entries {
             let value = entry.invested_in_currency(currency, &self.exchange_rates)?;
-            total += value;
+            total = total.checked_add(value)?;
         }
         Some(total)
     }
@@ -137,15 +142,17 @@ impl PortfolioSnapshot {
     pub fn total_profit_loss_in_currency(&self, currency: Currency) -> Option<Decimal> {
         let invested = self.total_invested_in_currency(currency)?;
         let current = self.total_value_in_currency(currency)?;
-        Some(current - invested)
+        current.checked_sub(invested)
     }
 
     /// Get total profit/loss percentage
     pub fn total_profit_loss_percent(&self, currency: Currency) -> Option<Decimal> {
         let invested = self.total_invested_in_currency(currency)?;
+        let profit_loss = self.total_profit_loss_in_currency(currency)?;
         if invested > Decimal::ZERO {
-            let profit_loss = self.total_profit_loss_in_currency(currency)?;
-            Some((profit_loss / invested) * Decimal::from(100))
+            profit_loss
+                .checked_div(invested)?
+                .checked_mul(Decimal::from(100))
         } else {
             Some(Decimal::ZERO)
         }
@@ -163,6 +170,27 @@ mod tests {
     use std::str::FromStr;
 
     #[test]
+    fn legacy_amounts_and_unknown_values_preserve_their_meaning() {
+        let mut entry: PlatformEntry = serde_json::from_str(
+            r#"{"platform":"Synthetic","invested_amount":10.25,"current_value_amount":20.50,"currency":"CZK"}"#,
+        )
+        .unwrap();
+        assert_eq!(entry.invested_amount, Some(Decimal::new(1025, 2)));
+        assert_eq!(entry.current_value_amount, Some(Decimal::new(2050, 2)));
+
+        entry.current_value_amount = None;
+        let stored = serde_json::to_value(&entry).unwrap();
+        assert_eq!(stored["invested_amount"], "10.25");
+        assert!(stored["current_value_amount"].is_null());
+        assert_eq!(
+            serde_json::from_value::<PlatformEntry>(stored).unwrap(),
+            entry
+        );
+        assert_eq!(entry.current_value_in_currency(Currency::CZK, &[]), None);
+        assert_eq!(entry.profit_loss_percent(), None);
+    }
+
+    #[test]
     fn test_platform_entry_new() {
         let entry = PlatformEntry::new(
             "Test Platform",
@@ -172,10 +200,13 @@ mod tests {
         );
 
         assert_eq!(entry.platform, "Test Platform");
-        assert_eq!(entry.invested_amount, Decimal::from_str("10000").unwrap());
+        assert_eq!(
+            entry.invested_amount,
+            Some(Decimal::from_str("10000").unwrap())
+        );
         assert_eq!(
             entry.current_value_amount,
-            Decimal::from_str("12000").unwrap()
+            Some(Decimal::from_str("12000").unwrap())
         );
         assert_eq!(entry.currency, Currency::CZK);
     }
@@ -189,10 +220,13 @@ mod tests {
             Currency::CZK,
         );
 
-        assert_eq!(entry.profit_loss(), Decimal::from_str("2000").unwrap());
+        assert_eq!(
+            entry.profit_loss(),
+            Some(Decimal::from_str("2000").unwrap())
+        );
         assert_eq!(
             entry.profit_loss_percent(),
-            Decimal::from_str("20").unwrap()
+            Some(Decimal::from_str("20").unwrap())
         );
     }
 

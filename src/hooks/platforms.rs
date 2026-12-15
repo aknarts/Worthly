@@ -1,133 +1,95 @@
 use yew::prelude::*;
 
-use crate::models::{AssetType, PlatformConfig};
-use crate::services::PlatformService;
+use crate::components::context::backend_context::{BackendContext, Completion};
+use crate::models::PlatformConfig;
+use crate::services::{
+    backend::{Mutation, PlatformChange},
+    PlatformService,
+};
 
-/// Hook for managing platforms
 #[hook]
 pub fn use_platforms() -> UsePlatformsHandle {
-    let platforms = use_state(|| PlatformService::load());
+    let backend = use_context::<BackendContext>();
+    let local = use_state(|| {
+        if backend.is_some() {
+            Vec::new()
+        } else {
+            PlatformService::load()
+        }
+    });
     let error = use_state(|| None::<String>);
-
-    // Load platforms on first render
-    {
-        let platforms = platforms.clone();
-        use_effect_with((), move |_| {
-            platforms.set(PlatformService::load());
-            || ()
-        });
-    }
-
-    let add_platform = {
-        let platforms = platforms.clone();
+    let change = {
+        let local = local.clone();
         let error = error.clone();
-
-        Callback::from(move |platform: PlatformConfig| {
-            error.set(None);
-
-            // Check if platform name already exists
-            if PlatformService::exists(&platform.name) {
-                error.set(Some(format!("Platform '{}' already exists", platform.name)));
-                return;
-            }
-
-            let updated = PlatformService::add(platform);
-            platforms.set(updated);
-        })
-    };
-
-    let update_platform = {
-        let platforms = platforms.clone();
-        let error = error.clone();
-
-        Callback::from(move |(old_name, updated): (String, PlatformConfig)| {
-            error.set(None);
-
-            // Check if the new name already exists (and it's not the same platform)
-            if old_name != updated.name && PlatformService::exists(&updated.name) {
-                error.set(Some(format!("Platform '{}' already exists", updated.name)));
-                return;
-            }
-
-            match PlatformService::update(&old_name, updated) {
-                Ok(updated_platforms) => {
-                    platforms.set(updated_platforms);
-                }
-                Err(e) => {
-                    error.set(Some(e));
+        let backend = backend.clone();
+        Callback::from(move |(action, complete): (PlatformChange, Completion)| {
+            let error = error.clone();
+            let finish = Callback::from(move |result: Result<(), String>| {
+                error.set(result.as_ref().err().cloned());
+                complete.emit(result);
+            });
+            if let Some(backend) = &backend {
+                backend.mutate.emit((Mutation::Platforms(action), finish));
+            } else {
+                match local_change(action) {
+                    Ok(platforms) => {
+                        local.set(platforms);
+                        finish.emit(Ok(()));
+                    }
+                    Err(error) => finish.emit(Err(error)),
                 }
             }
         })
     };
-
-    let delete_platform = {
-        let platforms = platforms.clone();
-        let error = error.clone();
-
-        Callback::from(move |name: String| {
-            error.set(None);
-
-            match PlatformService::delete(&name) {
-                Ok(updated_platforms) => {
-                    platforms.set(updated_platforms);
-                }
-                Err(e) => {
-                    error.set(Some(e));
-                }
-            }
-        })
-    };
-
-    let reset_to_defaults = {
-        let platforms = platforms.clone();
-        let error = error.clone();
-
-        Callback::from(move |_| {
-            error.set(None);
-            let defaults = PlatformService::reset_to_defaults();
-            platforms.set(defaults);
-        })
-    };
-
-    let clear_error = {
-        let error = error.clone();
-        Callback::from(move |_| {
-            error.set(None);
-        })
-    };
-
+    let platforms = backend.as_ref().map_or_else(
+        || (*local).clone(),
+        |backend| backend.portfolio.platforms.clone(),
+    );
+    let active_platform_names = platforms
+        .iter()
+        .filter(|platform| platform.active)
+        .map(|platform| platform.name.clone())
+        .collect();
     UsePlatformsHandle {
-        platforms: (*platforms).clone(),
-        active_platforms: PlatformService::get_active(),
-        active_platform_names: PlatformService::get_active_names(),
+        platforms,
+        active_platform_names,
+        connected_mode: backend.is_some(),
         error: (*error).clone(),
-        add_platform,
-        update_platform,
-        delete_platform,
-        reset_to_defaults,
-        clear_error,
+        change,
+        clear_error: Callback::from(move |_| error.set(None)),
     }
 }
 
-/// Handle returned by use_platforms hook
+fn local_change(action: PlatformChange) -> Result<Vec<PlatformConfig>, String> {
+    let require_unique = |name: &str| {
+        if PlatformService::exists(name) {
+            Err(format!("Platform '{}' already exists", name))
+        } else {
+            Ok(())
+        }
+    };
+    match action {
+        PlatformChange::Add { platform } => {
+            require_unique(&platform.name)?;
+            Ok(PlatformService::add(platform))
+        }
+        PlatformChange::Update { name, platform } => {
+            if name != platform.name {
+                require_unique(&platform.name)?;
+            }
+            PlatformService::update(&name, platform)
+        }
+        PlatformChange::Delete { name } => PlatformService::delete(&name),
+        PlatformChange::Reset { .. } => Ok(PlatformService::reset_to_defaults()),
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct UsePlatformsHandle {
-    /// All platforms (active and inactive)
     pub platforms: Vec<PlatformConfig>,
-    /// Only active platforms
-    pub active_platforms: Vec<PlatformConfig>,
-    /// Active platform names (for dropdowns)
     pub active_platform_names: Vec<String>,
-    /// Error message if any
+    pub connected_mode: bool,
     pub error: Option<String>,
-    /// Add a new platform
-    pub add_platform: Callback<PlatformConfig>,
-    /// Update an existing platform (old_name, new_platform)
-    pub update_platform: Callback<(String, PlatformConfig)>,
-    /// Delete a platform by name
-    pub delete_platform: Callback<String>,
-    /// Reset platforms to defaults
-    pub reset_to_defaults: Callback<()>,
-    /// Clear error message
+    pub change: Callback<(PlatformChange, Completion)>,
     pub clear_error: Callback<()>,
 }

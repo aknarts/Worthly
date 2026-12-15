@@ -1,30 +1,228 @@
+use gloo::storage::{SessionStorage, Storage};
+use wasm_bindgen_futures::spawn_local;
+use web_sys::HtmlInputElement;
 use yew::prelude::*;
 use yew_router::prelude::*;
 
-use crate::components::{Navbar, PortfolioProvider};
-use crate::hooks::use_theme;
+use crate::components::{
+    context::backend_context::{BackendContext, BackendProvider},
+    Navbar, PortfolioProvider, ThemeToggle,
+};
+use crate::hooks::{use_theme, Theme};
 use crate::pages::{Add, Edit, Home, NotFound, Platforms};
 use crate::routes::Route;
+use crate::services::backend::{self, BackendPortfolio};
+
+const BROWSER_MODE: &str = "worthly_browser_mode";
+
+#[derive(Clone, PartialEq)]
+enum Mode {
+    Loading,
+    SignIn(Option<String>),
+    Local,
+    Connected(BackendPortfolio),
+}
 
 #[function_component(App)]
 pub fn app() -> Html {
-    let (_theme, toggle_theme) = use_theme();
+    let (theme, toggle_theme) = use_theme();
+    let mode = use_state(|| {
+        if SessionStorage::get::<bool>(BROWSER_MODE).unwrap_or(false) {
+            Mode::Local
+        } else {
+            Mode::Loading
+        }
+    });
+    {
+        let mode = mode.clone();
+        use_effect_with((), move |_| {
+            if *mode == Mode::Loading {
+                spawn_local(async move {
+                    mode.set(match backend::load().await {
+                        Ok(portfolio) => Mode::Connected(portfolio),
+                        Err(error) if error.signed_out() => Mode::SignIn(None),
+                        Err(error) => Mode::SignIn(Some(error.message)),
+                    });
+                });
+            }
+        });
+    }
+
+    let show_sign_in = {
+        let mode = mode.clone();
+        Callback::from(move |_| {
+            SessionStorage::delete(BROWSER_MODE);
+            mode.set(Mode::SignIn(None));
+        })
+    };
+    let content = match (*mode).clone() {
+        Mode::Loading => html! { <p class="container mt-4" role="status">{"Loading Worthly…"}</p> },
+        Mode::SignIn(message) => html! {
+            <SignIn initial_message={message} {theme} on_toggle_theme={toggle_theme.clone()}
+                on_connected={{
+                    let mode = mode.clone();
+                    Callback::from(move |portfolio| mode.set(Mode::Connected(portfolio)))
+                }}
+                on_local={{
+                    let mode = mode.clone();
+                    Callback::from(move |_| {
+                        let _ = SessionStorage::set(BROWSER_MODE, true);
+                        mode.set(Mode::Local);
+                    })
+                }}
+            />
+        },
+        Mode::Local => {
+            html! { <AppShell on_session_action={show_sign_in} {theme} on_toggle_theme={toggle_theme.clone()} /> }
+        }
+        Mode::Connected(portfolio) => html! {
+            <BackendProvider initial={portfolio} on_expired={show_sign_in.clone()}>
+                <AppShell on_session_action={show_sign_in} {theme} on_toggle_theme={toggle_theme} />
+            </BackendProvider>
+        },
+    };
+    html! { <BrowserRouter>{content}</BrowserRouter> }
+}
+
+#[derive(Properties, PartialEq)]
+struct SignInProps {
+    initial_message: Option<String>,
+    theme: Theme,
+    on_toggle_theme: Callback<()>,
+    on_connected: Callback<BackendPortfolio>,
+    on_local: Callback<()>,
+}
+
+#[function_component(SignIn)]
+fn sign_in(props: &SignInProps) -> Html {
+    let username = use_node_ref();
+    let password = use_node_ref();
+    let error = use_state(|| props.initial_message.clone());
+    let busy = use_state(|| false);
+    let submit = {
+        let username = username.clone();
+        let password = password.clone();
+        let on_connected = props.on_connected.clone();
+        let error = error.clone();
+        let busy = busy.clone();
+        Callback::from(move |event: SubmitEvent| {
+            event.prevent_default();
+            if *busy {
+                return;
+            }
+            let Some(username) = username.cast::<HtmlInputElement>() else {
+                return;
+            };
+            let Some(password) = password.cast::<HtmlInputElement>() else {
+                return;
+            };
+            let value = password.value();
+            password.set_value("");
+            let username = username.value().trim().to_owned();
+            busy.set(true);
+            error.set(None);
+            let busy = busy.clone();
+            let error = error.clone();
+            let on_connected = on_connected.clone();
+            spawn_local(async move {
+                match backend::sign_in(username, value).await {
+                    Ok(portfolio) => on_connected.emit(portfolio),
+                    Err(failure) => {
+                        busy.set(false);
+                        error.set(Some(failure.message));
+                    }
+                }
+            });
+        })
+    };
+    let local = {
+        let on_local = props.on_local.clone();
+        Callback::from(move |_| on_local.emit(()))
+    };
 
     html! {
-        <PortfolioProvider>
-            <BrowserRouter>
-                <div class="d-flex flex-column min-vh-100">
-                    <Navbar on_toggle_theme={toggle_theme} />
-                    <main class="flex-grow-1">
-                        <Switch<Route> render={switch} />
-                    </main>
-                    <footer class="app-footer text-center text-muted">
-                        <div class="container">
-                            <small>{"Worthly © 2025 | Built with Rust + Yew"}</small>
-                        </div>
-                    </footer>
+        <main class="container mt-5">
+            <div class="row justify-content-center">
+                <div class="col-sm-8 col-md-6 col-lg-4">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <h1>{"Sign in to Worthly"}</h1>
+                        <ThemeToggle theme={props.theme} on_toggle={props.on_toggle_theme.clone()}
+                            classes={classes!("btn", "btn-sm", "btn-outline-secondary")} />
+                    </div>
+                    {error.as_ref().map(|message| html! {
+                        <div class="alert alert-danger" role="alert">{message}</div>
+                    }).unwrap_or_default()}
+                    <form onsubmit={submit}>
+                        <fieldset disabled={*busy}>
+                            <label for="username" class="form-label">{"Username"}</label>
+                            <input id="username" ref={username} class="form-control mb-3"
+                                autocomplete="username" required={true} maxlength="191" />
+                            <label for="password" class="form-label">{"Password"}</label>
+                            <input id="password" ref={password} class="form-control mb-3"
+                                type="password" autocomplete="current-password" required={true} />
+                            <button type="submit" class="btn btn-primary">
+                                {if *busy { "Signing in…" } else { "Sign in" }}
+                            </button>
+                            <button type="button" class="btn btn-link" onclick={local}>{"Use browser storage"}</button>
+                        </fieldset>
+                    </form>
                 </div>
-            </BrowserRouter>
+            </div>
+        </main>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct AppShellProps {
+    on_session_action: Callback<()>,
+    theme: Theme,
+    on_toggle_theme: Callback<()>,
+}
+
+#[function_component(AppShell)]
+fn app_shell(props: &AppShellProps) -> Html {
+    let backend_context = use_context::<BackendContext>();
+    let error = use_state(|| None::<String>);
+    let (status, action) = match &backend_context {
+        Some(backend) if backend.connected => ("Connected to MySQL", "Sign out"),
+        Some(_) => ("Server unavailable", "Sign out"),
+        None => ("Browser storage", "Sign in"),
+    };
+    let backend_mode = backend_context.is_some();
+    let on_session_action = {
+        let on_session_action = props.on_session_action.clone();
+        let error = error.clone();
+        Callback::from(move |_: MouseEvent| {
+            if backend_mode {
+                let on_session_action = on_session_action.clone();
+                let error = error.clone();
+                spawn_local(async move {
+                    match backend::sign_out().await {
+                        Ok(()) => on_session_action.emit(()),
+                        Err(failure) => error.set(Some(failure.message)),
+                    }
+                });
+            } else {
+                on_session_action.emit(());
+            }
+        })
+    };
+    html! {
+        <PortfolioProvider>
+            <div class="d-flex flex-column min-vh-100">
+                <Navbar theme={props.theme} on_toggle_theme={props.on_toggle_theme.clone()} {status} {action} {on_session_action} />
+                <main class="flex-grow-1">
+                    {error.as_ref().map(|message| html! {
+                        <div class="container mt-3"><p class="alert alert-danger" role="alert">{message}</p></div>
+                    }).unwrap_or_default()}
+                    <Switch<Route> render={switch} />
+                </main>
+                <footer class="app-footer text-center text-muted">
+                    <div class="container">
+                        <small>{"Worthly © 2025 | Built with Rust + Yew"}</small>
+                    </div>
+                </footer>
+            </div>
         </PortfolioProvider>
     }
 }

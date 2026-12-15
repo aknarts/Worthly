@@ -1,0 +1,49 @@
+use axum::{
+    body::Body,
+    http::{header, HeaderValue, Request, StatusCode},
+};
+use sqlx::{mysql::MySqlPoolOptions, MySqlPool};
+use tower::ServiceExt;
+use worthly_server::api::{router, AppState};
+
+const ORIGIN: &str = "http://127.0.0.1:8080";
+
+fn unused_database() -> MySqlPool {
+    MySqlPoolOptions::new()
+        .connect_lazy("mysql://unused@127.0.0.1:1/unused")
+        .expect("valid unused database address")
+}
+
+#[tokio::test]
+async fn portfolio_requires_a_session_and_is_never_cached() {
+    let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
+    let response = app
+        .oneshot(Request::get("/api/portfolio").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+}
+
+#[tokio::test]
+async fn mutations_require_the_exact_origin_and_request_header_before_authentication() {
+    let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
+    for (origin, request_header, status) in [
+        ("http://127.0.0.1:8090", Some("1"), StatusCode::FORBIDDEN),
+        (ORIGIN, None, StatusCode::FORBIDDEN),
+        (ORIGIN, Some("1"), StatusCode::UNAUTHORIZED),
+    ] {
+        let mut request = Request::delete("/api/snapshots/1")
+            .header(header::ORIGIN, origin)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(value) = request_header {
+            request = request.header("X-Worthly-Request", value);
+        }
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::from(r#"{"revision":"1"}"#)).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+}

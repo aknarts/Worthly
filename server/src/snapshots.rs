@@ -1,8 +1,10 @@
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use sqlx::{MySql, MySqlPool, Transaction};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum Currency {
     Czk,
     Eur,
@@ -41,13 +43,16 @@ pub struct Valuation {
     pub invested_amount: Option<Decimal>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExchangeRate {
     #[sqlx(try_from = "String")]
     pub from_currency: Currency,
     #[sqlx(try_from = "String")]
     pub to_currency: Currency,
+    #[serde(rename = "date")]
     pub rate_date: NaiveDate,
+    #[serde(with = "rust_decimal::serde::str")]
     pub rate: Decimal,
 }
 
@@ -180,37 +185,94 @@ impl Snapshots {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(SnapshotError::NotFound)?;
-        let valuations = sqlx::query_as(
-            "SELECT account_id, currency, balance, invested_amount FROM valuations
-             WHERE snapshot_id = ? ORDER BY account_id, currency",
-        )
-        .bind(snapshot_id)
-        .fetch_all(&mut *tx)
-        .await?;
-        let exchange_rates = sqlx::query_as(
-            "SELECT from_currency, to_currency, rate_date, rate FROM exchange_rates
-             WHERE snapshot_id = ? ORDER BY from_currency, to_currency",
-        )
-        .bind(snapshot_id)
-        .fetch_all(&mut *tx)
-        .await?;
-
+        let data = read_details(&mut tx, snapshot_id, date).await?;
         tx.commit().await?;
         Ok((
             SnapshotVersion {
                 id: snapshot_id,
                 revision,
             },
-            SnapshotData {
-                date,
-                valuations,
-                exchange_rates,
-            },
+            data,
         ))
+    }
+
+    pub async fn delete(
+        &self,
+        user_id: u64,
+        portfolio_id: u64,
+        version: SnapshotVersion,
+    ) -> Result<(), SnapshotError> {
+        let mut tx = self.pool.begin().await?;
+        require_owner(&mut tx, user_id, portfolio_id).await?;
+        let revision: u64 = sqlx::query_scalar(
+            "SELECT revision FROM snapshots WHERE portfolio_id = ? AND id = ? FOR UPDATE",
+        )
+        .bind(portfolio_id)
+        .bind(version.id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(SnapshotError::NotFound)?;
+        if revision != version.revision {
+            return Err(SnapshotError::StaleRevision);
+        }
+        sqlx::query("DELETE FROM snapshots WHERE portfolio_id = ? AND id = ?")
+            .bind(portfolio_id)
+            .bind(version.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 }
 
-async fn require_owner(
+pub(crate) async fn list(
+    tx: &mut Transaction<'_, MySql>,
+    portfolio_id: u64,
+) -> Result<Vec<(SnapshotVersion, SnapshotData)>, SnapshotError> {
+    let rows: Vec<(u64, u64, NaiveDate)> = sqlx::query_as(
+        "SELECT id, revision, snapshot_date FROM snapshots WHERE portfolio_id = ?
+         ORDER BY snapshot_date DESC",
+    )
+    .bind(portfolio_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut snapshots = Vec::with_capacity(rows.len());
+    for (id, revision, date) in rows {
+        snapshots.push((
+            SnapshotVersion { id, revision },
+            read_details(tx, id, date).await?,
+        ));
+    }
+    Ok(snapshots)
+}
+
+async fn read_details(
+    tx: &mut Transaction<'_, MySql>,
+    snapshot_id: u64,
+    date: NaiveDate,
+) -> Result<SnapshotData, SnapshotError> {
+    let valuations = sqlx::query_as(
+        "SELECT account_id, currency, balance, invested_amount FROM valuations
+         WHERE snapshot_id = ? ORDER BY account_id, currency",
+    )
+    .bind(snapshot_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let exchange_rates = sqlx::query_as(
+        "SELECT from_currency, to_currency, rate_date, rate FROM exchange_rates
+         WHERE snapshot_id = ? ORDER BY from_currency, to_currency",
+    )
+    .bind(snapshot_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(SnapshotData {
+        date,
+        valuations,
+        exchange_rates,
+    })
+}
+
+pub(crate) async fn require_owner(
     tx: &mut Transaction<'_, MySql>,
     user_id: u64,
     portfolio_id: u64,

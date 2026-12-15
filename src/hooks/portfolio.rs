@@ -1,102 +1,103 @@
 use chrono::NaiveDate;
 use yew::prelude::*;
 
+use crate::components::context::backend_context::{BackendContext, Completion};
 use crate::models::{PortfolioSnapshot, PortfolioStore, StoredSnapshot};
-use crate::services::PortfolioService;
+use crate::services::{backend::Mutation, PortfolioService};
 
-/// Hook to manage portfolio state with localStorage persistence
+pub enum SnapshotChange {
+    Add(PortfolioSnapshot),
+    Update(String, PortfolioSnapshot),
+    Delete(String),
+}
+
 #[hook]
 pub fn use_portfolio() -> UsePortfolioHandle {
-    let store = use_state(|| PortfolioService::load().unwrap_or_else(|_| PortfolioStore::new()));
-    let loading = use_state(|| false);
+    let backend = use_context::<BackendContext>();
+    let local_store = use_state(|| {
+        if backend.is_some() {
+            PortfolioStore::new()
+        } else {
+            PortfolioService::load().unwrap_or_default()
+        }
+    });
+    let store = use_memo(
+        backend.as_ref().map(|backend| backend.portfolio.clone()),
+        |data| data.as_ref().map(|portfolio| portfolio.snapshot_store()),
+    );
     let error = use_state(|| None::<String>);
 
-    // Create handle with actions
-    let handle = UsePortfolioHandle {
-        store: (*store).clone(),
-        loading: *loading,
-        error: (*error).clone(),
-        add_snapshot: {
-            let store = store.clone();
+    let change = {
+        let local_store = local_store.clone();
+        let error = error.clone();
+        let backend = backend.clone();
+        Callback::from(move |(change, complete): (SnapshotChange, Completion)| {
             let error = error.clone();
-            Callback::from(move |snapshot: PortfolioSnapshot| {
-                let mut store_data = (*store).clone();
-                match PortfolioService::add_snapshot(&mut store_data, snapshot) {
-                    Ok(_) => {
-                        if let Err(e) = PortfolioService::save(&store_data) {
-                            error.set(Some(format!("Failed to save: {}", e)));
-                        } else {
-                            store.set(store_data);
-                            error.set(None);
-                        }
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                    }
+            let finish = Callback::from(move |result: Result<(), String>| {
+                error.set(result.as_ref().err().cloned());
+                complete.emit(result);
+            });
+
+            if let Some(backend) = &backend {
+                match remote_change(backend, change) {
+                    Ok(mutation) => backend.mutate.emit((mutation, finish)),
+                    Err(error) => finish.emit(Err(error)),
                 }
-            })
-        },
-        update_snapshot: {
-            let store = store.clone();
-            let error = error.clone();
-            Callback::from(move |(id, snapshot): (String, PortfolioSnapshot)| {
-                let mut store_data = (*store).clone();
-                match PortfolioService::update_snapshot(&mut store_data, &id, snapshot) {
-                    Ok(_) => {
-                        if let Err(e) = PortfolioService::save(&store_data) {
-                            error.set(Some(format!("Failed to save: {}", e)));
-                        } else {
-                            store.set(store_data);
-                            error.set(None);
-                        }
+            } else {
+                let mut next = (*local_store).clone();
+                let result = match change {
+                    SnapshotChange::Add(snapshot) => {
+                        PortfolioService::add_snapshot(&mut next, snapshot).map(|_| ())
                     }
-                    Err(e) => {
-                        error.set(Some(e));
+                    SnapshotChange::Update(id, snapshot) => {
+                        PortfolioService::update_snapshot(&mut next, &id, snapshot)
                     }
+                    SnapshotChange::Delete(id) => PortfolioService::delete_snapshot(&mut next, &id),
                 }
-            })
-        },
-        delete_snapshot: {
-            let store = store.clone();
-            let error = error.clone();
-            Callback::from(move |id: String| {
-                let mut store_data = (*store).clone();
-                match PortfolioService::delete_snapshot(&mut store_data, &id) {
-                    Ok(_) => {
-                        if let Err(e) = PortfolioService::save(&store_data) {
-                            error.set(Some(format!("Failed to save: {}", e)));
-                        } else {
-                            store.set(store_data);
-                            error.set(None);
-                        }
-                    }
-                    Err(e) => {
-                        error.set(Some(e));
-                    }
+                .and_then(|_| PortfolioService::save(&next));
+                if result.is_ok() {
+                    local_store.set(next);
                 }
-            })
-        },
+                finish.emit(result);
+            }
+        })
     };
 
-    handle
+    UsePortfolioHandle {
+        store: (*store).clone().unwrap_or_else(|| (*local_store).clone()),
+        connected_mode: backend.is_some(),
+        error: (*error).clone(),
+        change,
+    }
 }
 
-/// Handle for interacting with portfolio data
-#[derive(Clone)]
+fn remote_change(backend: &BackendContext, change: SnapshotChange) -> Result<Mutation, String> {
+    let revision = |id: &str| {
+        backend
+            .portfolio
+            .revision(id)
+            .ok_or_else(|| "Snapshot not found.".to_owned())
+    };
+    match change {
+        SnapshotChange::Add(snapshot) => Ok(Mutation::Create(snapshot)),
+        SnapshotChange::Update(id, snapshot) => Ok(Mutation::Replace {
+            revision: revision(&id)?,
+            id,
+            snapshot,
+        }),
+        SnapshotChange::Delete(id) => Ok(Mutation::Delete {
+            revision: revision(&id)?,
+            id,
+        }),
+    }
+}
+
+#[derive(Clone, PartialEq)]
 pub struct UsePortfolioHandle {
     pub store: PortfolioStore,
-    pub loading: bool,
+    pub connected_mode: bool,
     pub error: Option<String>,
-    pub add_snapshot: Callback<PortfolioSnapshot>,
-    pub update_snapshot: Callback<(String, PortfolioSnapshot)>,
-    pub delete_snapshot: Callback<String>,
-}
-
-impl PartialEq for UsePortfolioHandle {
-    fn eq(&self, other: &Self) -> bool {
-        // Compare only the data fields, not callbacks
-        self.store == other.store && self.loading == other.loading && self.error == other.error
-    }
+    pub change: Callback<(SnapshotChange, Completion)>,
 }
 
 impl UsePortfolioHandle {
