@@ -1,0 +1,21 @@
+[package]
+name = "worthly-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+rust_decimal = "1.33"
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "chrono",
+    "macros",
+    "migrate",
+    "mysql",
+    "runtime-tokio",
+    "rust_decimal",
+    "tls-rustls-ring-native-roots",
+] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt"] }
