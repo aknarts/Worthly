@@ -17,6 +17,45 @@ struct VersionedSnapshot {
 }
 
 #[derive(Deserialize)]
+pub struct DividendPage {
+    pub dividends: Vec<DividendPayment>,
+    pub next_before: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct DividendPayment {
+    pub id: String,
+    pub date: String,
+    pub ticker: String,
+    pub platform: String,
+    pub amount: String,
+    pub currency: String,
+    pub tax: Option<String>,
+    pub tax_currency: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct DividendSummary {
+    pub currency: String,
+    pub periods: Vec<DividendPeriod>,
+}
+
+#[derive(Deserialize)]
+pub struct DividendPeriod {
+    pub year: Option<i32>,
+    pub gross: Option<String>,
+    pub missing_rates: usize,
+    pub timeline: Vec<DividendPoint>,
+    pub tickers: Vec<DividendPoint>,
+}
+
+#[derive(Clone, PartialEq, Deserialize)]
+pub struct DividendPoint {
+    pub label: String,
+    pub amount: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub struct BackendError {
     pub message: String,
     #[serde(skip)]
@@ -115,6 +154,26 @@ pub async fn load() -> Result<BackendPortfolio, BackendError> {
     read_json(response).await
 }
 
+pub async fn load_dividends(before: Option<&str>) -> Result<DividendPage, BackendError> {
+    let mut request = Request::get("/api/dividends");
+    if let Some(before) = before {
+        request = request.query([("before", before)]);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
+pub async fn load_dividend_summary() -> Result<DividendSummary, BackendError> {
+    let response = Request::get("/api/dividends/summary")
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
 pub async fn sign_in(username: String, password: String) -> Result<BackendPortfolio, BackendError> {
     send_json(
         Request::post("/api/session"),
@@ -177,7 +236,7 @@ async fn send_json(request: RequestBuilder, body: &impl Serialize) -> Result<(),
 async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T, BackendError> {
     let response = check(response).await?;
     response.json().await.map_err(|_| BackendError {
-        message: "The server returned a portfolio this version of Worthly cannot read.".into(),
+        message: "The server returned data this version of Worthly cannot read.".into(),
         status: None,
     })
 }

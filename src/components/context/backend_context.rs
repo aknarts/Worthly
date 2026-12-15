@@ -9,6 +9,7 @@ pub type Completion = Callback<Result<(), String>>;
 pub struct BackendContext {
     pub portfolio: BackendPortfolio,
     pub connected: bool,
+    pub on_expired: Callback<()>,
     pub mutate: Callback<(Mutation, Completion)>,
 }
 
@@ -74,6 +75,7 @@ pub fn backend_provider(props: &BackendProviderProps) -> Html {
     let context = BackendContext {
         portfolio: (*data).clone(),
         connected: *connected,
+        on_expired: props.on_expired.clone(),
         mutate,
     };
     html! {

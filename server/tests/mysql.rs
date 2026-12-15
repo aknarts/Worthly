@@ -191,7 +191,7 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     let mut reader = McpClient::start(port, &read).await;
     let mut other_client = McpClient::start(port, &other_token).await;
     let tools = writer.request("tools/list", json!({})).await;
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 6);
     assert_eq!(
         writer.tool("list_platforms", json!({})).await["platforms"][0]["account_id"],
         account.to_string()
@@ -278,6 +278,15 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
         .await["revision"]
         .is_null());
 
+    verify_dividend_ledger(
+        &mut writer,
+        &mut reader,
+        &mut other_client,
+        account,
+        other_account,
+    )
+    .await;
+
     assert!(agent::revoke(&admin, "synthetic-mcp-owner", issued)
         .await
         .unwrap());
@@ -297,6 +306,128 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     other_client.stop().await;
     task.abort();
     std::fs::remove_dir_all(&temp).unwrap();
+}
+
+async fn verify_dividend_ledger(
+    writer: &mut McpClient,
+    reader: &mut McpClient,
+    other: &mut McpClient,
+    account_id: u64,
+    other_account_id: u64,
+) {
+    let payment = json!({
+        "account_id": account_id.to_string(), "source_id": "payment-001", "date": "2024-01-31",
+        "ticker": "SYN", "amount": "0.1234567890123456789012345678", "currency": "USD",
+        "tax": "0", "tax_currency": "GBX",
+    });
+    let mut second = payment.clone();
+    second["source_id"] = json!("payment-002");
+    let batch = json!({"dividends": [payment, second]});
+    reader
+        .assert_tool_error("record_dividends", batch.clone(), "read access only")
+        .await;
+    assert_eq!(
+        writer.tool("record_dividends", batch.clone()).await,
+        json!({"inserted": 2, "already_recorded": 0})
+    );
+    assert_eq!(
+        writer.tool("record_dividends", batch).await,
+        json!({"inserted": 0, "already_recorded": 2})
+    );
+
+    let mut conflict = payment.clone();
+    conflict["tax"] = json!("0.001");
+    let mut new_payment = payment.clone();
+    new_payment["source_id"] = json!("before-conflict");
+    writer
+        .assert_tool_error(
+            "record_dividends",
+            json!({"dividends": [new_payment, conflict]}),
+            "different details",
+        )
+        .await;
+    let mut foreign = payment.clone();
+    foreign["account_id"] = json!(other_account_id.to_string());
+    writer
+        .assert_tool_error(
+            "record_dividends",
+            json!({"dividends": [new_payment, foreign]}),
+            "in this portfolio",
+        )
+        .await;
+    let mut tax_without_currency = new_payment.clone();
+    tax_without_currency
+        .as_object_mut()
+        .unwrap()
+        .remove("tax_currency");
+    writer
+        .assert_tool_error(
+            "record_dividends",
+            json!({"dividends": [tax_without_currency]}),
+            "both withholding fields",
+        )
+        .await;
+
+    let saved = reader.tool("list_dividends", json!({})).await;
+    assert_eq!(saved["dividends"].as_array().unwrap().len(), 2);
+    assert_eq!(saved["dividends"][0]["source_id"], "payment-002");
+    for key in ["amount", "currency", "tax", "tax_currency"] {
+        assert_eq!(saved["dividends"][0][key], payment[key]);
+    }
+    assert_eq!(saved["dividends"][0]["platform"], "Synthetic account");
+    assert_eq!(
+        other.tool("list_dividends", json!({})).await["dividends"],
+        json!([])
+    );
+    assert_eq!(
+        reader
+            .tool(
+                "list_dividends",
+                json!({"account_id": other_account_id.to_string()})
+            )
+            .await["dividends"],
+        json!([])
+    );
+
+    let mut page_rows = Vec::new();
+    for index in 3..=102 {
+        let mut row = payment.clone();
+        let fields = row.as_object_mut().unwrap();
+        fields.insert("source_id".into(), json!(format!("payment-{index:03}")));
+        fields.remove("tax");
+        fields.remove("tax_currency");
+        page_rows.push(row);
+    }
+    assert_eq!(
+        writer
+            .tool("record_dividends", json!({"dividends": page_rows}))
+            .await["inserted"],
+        100
+    );
+    let filters = json!({"account_id": account_id.to_string(), "from": "2024-01-31", "through": "2024-01-31"});
+    let first_page = reader.tool("list_dividends", filters.clone()).await;
+    assert_eq!(first_page["dividends"].as_array().unwrap().len(), 100);
+    assert_eq!(first_page["dividends"][0]["source_id"], "payment-102");
+    assert!(first_page["dividends"][0]["tax"].is_null());
+    let mut next = filters;
+    next["before"] = first_page["next_before"].clone();
+    let next_page = reader.tool("list_dividends", next).await;
+    assert_eq!(
+        next_page["dividends"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["source_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["payment-002", "payment-001"]
+    );
+    assert!(next_page["next_before"].is_null());
+    assert_eq!(
+        reader
+            .tool("list_dividends", json!({"from": "2024-02-01"}))
+            .await["dividends"],
+        json!([])
+    );
 }
 
 async fn seed_portfolio(tx: &mut Transaction<'_, MySql>, username: &str) -> (u64, u64, u64) {

@@ -1,4 +1,7 @@
 mod agent;
+mod dividend_fx;
+mod dividend_summary;
+mod dividends;
 mod portfolio;
 
 use axum::{
@@ -9,6 +12,8 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
+use chrono::{Datelike, NaiveDate};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::MySqlPool;
@@ -33,6 +38,7 @@ pub struct AppState {
     dummy_hash: Arc<str>,
     login_window: Arc<Mutex<(Instant, u32)>>,
     password_workers: Arc<Semaphore>,
+    dividend_reference_rates: dividend_fx::ReferenceCache,
 }
 
 impl AppState {
@@ -45,6 +51,7 @@ impl AppState {
             dummy_hash: hash_password(&hex::encode(bytes))?.into(),
             login_window: Arc::new(Mutex::new((Instant::now(), 0))),
             password_workers: Arc::new(Semaphore::new(2)),
+            dividend_reference_rates: dividend_fx::ReferenceCache::default(),
         })
     }
 
@@ -72,6 +79,8 @@ pub fn router(state: AppState) -> Router {
             Router::new()
                 .route("/session", get(session).post(login).delete(logout))
                 .route("/portfolio", get(portfolio::load))
+                .route("/dividends", get(dividends::browser_list))
+                .route("/dividends/summary", get(dividend_summary::browser_summary))
                 .route("/platforms", post(portfolio::change_platforms))
                 .route("/snapshots", post(portfolio::create_snapshot))
                 .route(
@@ -288,6 +297,30 @@ impl ApiError {
     fn invalid_login() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "Invalid username or password.")
     }
+}
+
+fn parse_date(value: &str) -> Result<NaiveDate, ApiError> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()
+        .filter(|date| value.len() == 10 && (1000..=9999).contains(&date.year()))
+        .ok_or_else(|| invalid("Supply a valid date in YYYY-MM-DD format."))
+}
+
+fn positive_id(value: &str) -> Result<u64, ApiError> {
+    value
+        .parse()
+        .ok()
+        .filter(|number| *number > 0)
+        .ok_or_else(|| invalid("Account IDs and revisions must be positive integers."))
+}
+
+fn amount(value: &str) -> Result<Decimal, ApiError> {
+    Decimal::from_str_exact(value)
+        .map_err(|_| invalid("Use an exact decimal string for each amount and rate."))
+}
+
+fn invalid(message: &'static str) -> ApiError {
+    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message)
 }
 
 #[derive(Serialize)]

@@ -355,7 +355,7 @@ fn platform_error(error: sqlx::Error) -> ApiError {
         ),
         Some(db) if db.is_foreign_key_violation() => ApiError::new(
             StatusCode::CONFLICT,
-            "This platform has snapshots. Mark it inactive to keep its history.",
+            "This platform has snapshot or dividend history. Mark it inactive to keep its history.",
         ),
         _ => error.into(),
     }

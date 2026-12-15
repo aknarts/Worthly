@@ -1,5 +1,7 @@
 mod app;
 mod components;
+#[path = "../shared/ecb_rates.rs"]
+mod ecb_rates;
 mod hooks;
 mod models;
 mod pages;

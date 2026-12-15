@@ -9,7 +9,7 @@ use crate::components::{
     Navbar, PortfolioProvider, ThemeToggle,
 };
 use crate::hooks::{use_theme, Theme};
-use crate::pages::{Add, Edit, Home, NotFound, Platforms};
+use crate::pages::{Add, Dividends, Edit, Home, NotFound, Platforms};
 use crate::routes::Route;
 use crate::services::backend::{self, BackendPortfolio};
 
@@ -207,15 +207,16 @@ fn app_shell(props: &AppShellProps) -> Html {
             }
         })
     };
+    let theme = props.theme;
     html! {
         <PortfolioProvider>
             <div class="d-flex flex-column min-vh-100">
-                <Navbar theme={props.theme} on_toggle_theme={props.on_toggle_theme.clone()} {status} {action} {on_session_action} />
+                <Navbar theme={props.theme} on_toggle_theme={props.on_toggle_theme.clone()} {status} {action} {backend_mode} {on_session_action} />
                 <main class="flex-grow-1">
                     {error.as_ref().map(|message| html! {
                         <div class="container mt-3"><p class="alert alert-danger" role="alert">{message}</p></div>
                     }).unwrap_or_default()}
-                    <Switch<Route> render={switch} />
+                    <Switch<Route> render={move |route| switch(route, theme)} />
                 </main>
                 <footer class="app-footer text-center text-muted">
                     <div class="container">
@@ -227,10 +228,11 @@ fn app_shell(props: &AppShellProps) -> Html {
     }
 }
 
-fn switch(routes: Route) -> Html {
+fn switch(routes: Route, theme: Theme) -> Html {
     match routes {
         Route::Home => html! { <Home /> },
         Route::Platforms => html! { <Platforms /> },
+        Route::Dividends => html! { <Dividends {theme} /> },
         Route::Add => html! { <Add /> },
         Route::Edit { id } => html! { <Edit {id} /> },
         Route::NotFound => html! { <NotFound /> },

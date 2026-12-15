@@ -7,6 +7,8 @@ pub enum Route {
     Home,
     #[at("/platforms")]
     Platforms,
+    #[at("/dividends")]
+    Dividends,
     #[at("/add")]
     Add,
     #[at("/edit/:id")]

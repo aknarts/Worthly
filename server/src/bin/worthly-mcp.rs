@@ -16,6 +16,8 @@ use worthly_server::agent::{
     self, DateRange, Dates, Platforms, SaveStatus, Saved, SnapshotDate, Status, TOKEN_FILE_ENV,
 };
 
+use worthly_server::dividends::{DividendPage, DividendQuery, RecordDividends, RecordedDividends};
+
 #[derive(Clone)]
 struct WorthlyMcp {
     client: Client,
@@ -81,6 +83,43 @@ impl WorthlyMcp {
         )
         .await
     }
+
+    #[tool(
+        description = "List raw dividend payments newest first. Filter by date or account and pass next_before as before to continue.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_dividends(
+        &self,
+        Parameters(query): Parameters<DividendQuery>,
+    ) -> ToolResult<DividendPage> {
+        response(
+            self.client
+                .get(format!("{}/dividends", self.base))
+                .query(&query),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Record up to 100 dividend payments in one transaction. Use stable source IDs per account. Exact retries are skipped and conflicting source IDs reject the whole batch.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn record_dividends(
+        &self,
+        Parameters(request): Parameters<RecordDividends>,
+    ) -> ToolResult<RecordedDividends> {
+        response(
+            self.client
+                .post(format!("{}/dividends", self.base))
+                .json(&request),
+        )
+        .await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -89,7 +128,10 @@ impl ServerHandler for WorthlyMcp {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("worthly", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Use list_platforms to resolve account IDs and get_status before editing a date. +                 Use exact decimal strings in the account's native currency. Omit unknown amounts +                 and rates. save_status writes immediately to the explicit date. Supply the revision +                 when a snapshot exists. If it changed, reread the snapshot and reconcile before retrying.",
+                "Use list_platforms to resolve account IDs. Use exact decimal strings and the \
+                 original currencies. Before updating a snapshot with save_status, read its latest \
+                 revision with get_status. Use record_dividends for raw dividend payments, with a \
+                 stable source ID per account and both withholding fields omitted when unknown.",
             )
     }
 }

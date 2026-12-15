@@ -6,17 +6,18 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use sqlx::{MySql, MySqlPool, Transaction};
 use std::collections::HashSet;
 
-use super::{private_response, ApiError};
+use super::{amount, dividends, invalid, parse_date, positive_id, private_response, ApiError};
 use crate::{
     agent::{
         token_digest, DateRange, Dates, Platforms, RateInput, SaveStatus, Saved, SnapshotDate,
         Status, ValuationInput,
     },
+    dividends::{DividendPage, DividendQuery, RecordDividends, RecordedDividends},
     snapshots::{
         self, Currency, ExchangeRate, SnapshotData, SnapshotError, SnapshotVersion, Valuation,
     },
@@ -29,6 +30,12 @@ pub(super) fn router(pool: MySqlPool) -> Router {
         .route("/platforms", get(platforms))
         .route("/snapshot-dates", get(snapshot_dates))
         .route("/status", get(get_status).post(save_status))
+        .route(
+            "/dividends",
+            get(list_dividends)
+                .post(record_dividends)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn(local_requests))
         .with_state(pool)
@@ -98,6 +105,26 @@ async fn platforms(
     .await?;
     tx.commit().await?;
     Ok(Json(Platforms { platforms }))
+}
+
+async fn list_dividends(
+    State(pool): State<MySqlPool>,
+    headers: HeaderMap,
+    Query(query): Query<DividendQuery>,
+) -> Result<Json<DividendPage>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&pool, &headers, false).await?;
+    let page = dividends::list(&mut tx, portfolio_id, query).await?;
+    tx.commit().await?;
+    Ok(Json(page))
+}
+
+async fn record_dividends(
+    State(pool): State<MySqlPool>,
+    headers: HeaderMap,
+    Json(request): Json<RecordDividends>,
+) -> Result<Json<RecordedDividends>, ApiError> {
+    let (tx, portfolio_id) = authorize(&pool, &headers, true).await?;
+    Ok(Json(dividends::record(tx, portfolio_id, request).await?))
 }
 
 async fn snapshot_dates(
@@ -344,26 +371,6 @@ fn merge_changes(mut original: SnapshotData, changes: SnapshotData) -> SnapshotD
     original
 }
 
-fn parse_date(value: &str) -> Result<NaiveDate, ApiError> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .ok()
-        .filter(|date| value.len() == 10 && (1000..=9999).contains(&date.year()))
-        .ok_or_else(|| invalid("Supply a valid date in YYYY-MM-DD format."))
-}
-
-fn positive_id(value: &str) -> Result<u64, ApiError> {
-    value
-        .parse()
-        .ok()
-        .filter(|number| *number > 0)
-        .ok_or_else(|| invalid("Account IDs and revisions must be positive integers."))
-}
-
-fn amount(value: &str) -> Result<Decimal, ApiError> {
-    Decimal::from_str_exact(value)
-        .map_err(|_| invalid("Use an exact decimal string for each amount and rate."))
-}
-
 fn snapshot_conflict(error: SnapshotError) -> ApiError {
     match error {
         SnapshotError::Database(error) => write_conflict(error),
@@ -380,8 +387,4 @@ fn write_conflict(error: sqlx::Error) -> ApiError {
         return SnapshotError::StaleRevision.into();
     }
     error.into()
-}
-
-fn invalid(message: &'static str) -> ApiError {
-    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message)
 }

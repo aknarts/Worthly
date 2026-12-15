@@ -28,6 +28,7 @@ pub struct NavbarProps {
     pub theme: Theme,
     pub on_toggle_theme: Callback<()>,
     pub status: &'static str,
+    pub backend_mode: bool,
     pub action: &'static str,
     pub on_session_action: Callback<MouseEvent>,
 }
@@ -59,6 +60,13 @@ pub fn navbar(props: &NavbarProps) -> Html {
                                 {"Platforms"}
                             </Link<Route>>
                         </li>
+                        if props.backend_mode {
+                            <li class="nav-item">
+                                <Link<Route> to={Route::Dividends} classes="nav-link">
+                                    {"Dividends"}
+                                </Link<Route>>
+                            </li>
+                        }
                         <li class="nav-item">
                             <Link<Route> to={Route::Add} classes="nav-link">
                                 {"Add Entry"}

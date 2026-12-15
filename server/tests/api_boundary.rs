@@ -15,14 +15,17 @@ fn unused_database() -> MySqlPool {
 }
 
 #[tokio::test]
-async fn portfolio_requires_a_session_and_is_never_cached() {
+async fn portfolio_reads_require_a_session_and_are_never_cached() {
     let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
-    let response = app
-        .oneshot(Request::get("/api/portfolio").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    for path in ["/api/portfolio", "/api/dividends/summary"] {
+        let response = app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
 }
 
 #[tokio::test]

@@ -5,6 +5,9 @@ use std::path::Path;
 
 pub mod agent;
 pub mod api;
+pub mod dividends;
+#[path = "../../shared/ecb_rates.rs"]
+mod ecb_rates;
 pub mod owners;
 pub mod snapshots;
 

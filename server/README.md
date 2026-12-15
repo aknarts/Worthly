@@ -27,7 +27,7 @@ WORTHLY_MIGRATION_DATABASE_URL_FILE=/path/to/migration-url \
   cargo run --locked --manifest-path server/Cargo.toml --bin worthly-migrate
 ```
 
-After migration succeeds, grant the runtime account the permissions required by the snapshot store.
+After migration succeeds, grant the runtime account the permissions required by the portfolio API.
 
 ```sql
 GRANT SELECT ON worthly.portfolios TO 'worthly_app'@'localhost';
@@ -42,6 +42,7 @@ GRANT SELECT, INSERT, UPDATE (password_hash) ON worthly.users TO 'worthly_owner'
 GRANT SELECT, INSERT ON worthly.portfolios TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.portfolio_memberships TO 'worthly_owner'@'localhost';
 GRANT SELECT, DELETE ON worthly.sessions TO 'worthly_owner'@'localhost';
+GRANT SELECT, INSERT ON worthly.dividends TO 'worthly_app'@'localhost';
 GRANT SELECT ON worthly.agent_credentials TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON worthly.agent_credentials TO 'worthly_owner'@'localhost';
 ```
@@ -91,8 +92,16 @@ Set `WORTHLY_MCP_API_PORT` in the MCP client's environment if the backend listen
 | `list_snapshot_dates` | Find recorded dates in an optional range. Pass `next_before` as `before` to continue. |
 | `get_status` | Read a date's native balances, invested amounts, manual rates, and revision. |
 | `save_status` | Save an explicit current or historical date. Pass the revision from `get_status` when changing an existing snapshot. |
+| `record_dividends` | Append up to 100 dividend payments in one transaction. |
+| `list_dividends` | Read raw payments newest first, optionally by date range and account. Pass `next_before` as `before` with the same filters to continue. |
 
 Supply amounts and rates as decimal strings. A valuation is matched by account ID and currency. Omitted values and exchange-rate pairs keep their stored values. A newly added valuation can leave one of its amounts unknown. If an existing snapshot changed since you read it, fetch the new revision and reconcile before saving. Repeating a save whose supplied values are already present returns the current revision without rewriting the snapshot.
+
+For each dividend, pass the payment date, ticker, account ID from `list_platforms`, gross amount, and payment currency. Use exact decimal strings and the original currency codes for both amount and withholding. Omit both tax fields when withholding is unknown. To record known zero withholding, supply `"0"` and its currency.
+
+Use a stable `source_id` per account, such as a broker transaction ID or a stable identifier assigned to an imported row. Two payments with the same details can have different source IDs. An exact replay counts as already recorded. Reusing an ID with different details rejects the entire batch.
+
+Dividend charts use each payment date to report gross totals in CZK. The backend first checks the portfolio's saved rates for that date. It caches the public ECB reference history for other conversions and uses the latest common observation on or before the payment date, up to seven days earlier. The ECB download uses a fixed public URL. Chart totals flag payments whose rate is unavailable.
 
 ## Upgrade and recover
 

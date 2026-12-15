@@ -3,7 +3,10 @@ use gloo::storage::{LocalStorage, Storage as _};
 use reqwest;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Currency, ExchangeRate};
+use crate::{
+    ecb_rates::{parse_history, ECB_HISTORY_URL},
+    models::{Currency, ExchangeRate},
+};
 
 const RATE_LIMIT_KEY: &str = "worthly_exchange_rate_usage";
 const MONTHLY_REQUEST_LIMIT: u32 = 100;
@@ -170,7 +173,7 @@ impl ExchangeRateService {
 
     /// Fetch from ECB XML feed (fallback source)
     async fn fetch_from_ecb(date: NaiveDate) -> Result<Vec<ExchangeRate>, String> {
-        let url = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml";
+        let url = ECB_HISTORY_URL;
 
         log::debug!("Fetching from ECB: {}", url);
 
@@ -192,78 +195,23 @@ impl ExchangeRateService {
 
     /// Parse ECB XML to extract rates for specific date
     fn parse_ecb_xml(xml: &str, target_date: NaiveDate) -> Result<Vec<ExchangeRate>, String> {
-        let date_str = target_date.format("%Y-%m-%d").to_string();
+        let history = parse_history(xml).ok_or("Could not read the ECB reference rates")?;
         let base = Currency::base_currency();
-        let targets = Currency::target_currencies();
-
-        // Simple XML parsing - look for the date and extract rates for target currencies
-        // ECB XML format:
-        // <Cube time="2025-12-28">
-        //   <Cube currency="USD" rate="1.0856"/>
-        //   <Cube currency="CZK" rate="25.115"/>
-        // </Cube>
-
-        let mut in_target_date = false;
-        let mut found_rates: std::collections::HashMap<String, rust_decimal::Decimal> =
-            std::collections::HashMap::new();
-
-        for line in xml.lines() {
-            let line = line.trim();
-
-            // Check if we found our date
-            if line.contains(&format!("time=\"{}\"", date_str)) {
-                in_target_date = true;
-                continue;
-            }
-
-            // If we're in the target date block, extract rates
-            if in_target_date {
-                // Exit if we hit the closing tag
-                if line.starts_with("</Cube>") {
-                    break;
-                }
-
-                // Extract rates for all target currencies
-                for target in &targets {
-                    let currency_code = target.code();
-                    if line.contains(&format!("currency=\"{}\"", currency_code)) {
-                        if let Some(rate_str) = Self::extract_rate_from_xml(line) {
-                            if let Ok(rate) = rate_str.parse::<f64>() {
-                                if let Ok(decimal_rate) = rust_decimal::Decimal::try_from(rate) {
-                                    found_rates.insert(currency_code.to_string(), decimal_rate);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Convert found rates to ExchangeRate objects
-        let mut rates = Vec::new();
-        for target in targets {
-            if let Some(&rate) = found_rates.get(target.code()) {
-                rates.push(ExchangeRate::new(target_date, base, target, rate));
-            }
-        }
+        let rates: Vec<_> = Currency::target_currencies()
+            .into_iter()
+            .filter_map(|target| {
+                let rate = *history.get(&target_date)?.get(target.code())?;
+                Some(ExchangeRate::new(target_date, base, target, rate))
+            })
+            .collect();
 
         if rates.is_empty() {
-            return Err(format!("No rates found for date {} in ECB data", date_str));
+            return Err(format!(
+                "No rates found for date {} in ECB data",
+                target_date
+            ));
         }
-
         Ok(rates)
-    }
-
-    /// Extract rate value from XML line like: <Cube currency="USD" rate="1.0856"/>
-    fn extract_rate_from_xml(line: &str) -> Option<String> {
-        // Find rate="..." pattern
-        if let Some(start) = line.find("rate=\"") {
-            let start = start + 6; // Skip 'rate="'
-            if let Some(end) = line[start..].find('"') {
-                return Some(line[start..start + end].to_string());
-            }
-        }
-        None
     }
 
     /// Get current rate limit status (for UI display)
@@ -296,13 +244,6 @@ mod tests {
         tracker.increment();
         assert_eq!(tracker.count, 1);
         assert_eq!(tracker.remaining(), 99);
-    }
-
-    #[test]
-    fn test_extract_rate_from_xml() {
-        let line = r#"<Cube currency="USD" rate="1.0856"/>"#;
-        let rate = ExchangeRateService::extract_rate_from_xml(line);
-        assert_eq!(rate, Some("1.0856".to_string()));
     }
 
     #[cfg(target_arch = "wasm32")]
