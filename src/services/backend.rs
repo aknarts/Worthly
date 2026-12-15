@@ -1,7 +1,9 @@
 use gloo::net::http::{Request, RequestBuilder, Response};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::models::{PlatformConfig, PortfolioSnapshot, PortfolioStore, StoredSnapshot};
+use crate::models::{
+    CashFlowPeriod, PlatformConfig, PortfolioSnapshot, PortfolioStore, StoredSnapshot,
+};
 
 #[derive(Clone, PartialEq, Deserialize)]
 pub struct BackendPortfolio {
@@ -160,6 +162,15 @@ pub async fn load_dividends(before: Option<&str>) -> Result<DividendPage, Backen
         request = request.query([("before", before)]);
     }
     let response = request
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
+pub async fn load_cash_flows(from: &str, through: &str) -> Result<CashFlowPeriod, BackendError> {
+    let response = Request::get("/api/cash-flows")
+        .query([("from", from), ("through", through)])
         .send()
         .await
         .map_err(|_| BackendError::unavailable())?;

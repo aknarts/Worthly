@@ -1,4 +1,6 @@
 mod agent;
+mod analytics;
+mod cash_flows;
 mod dividend_fx;
 mod dividend_summary;
 mod dividends;
@@ -72,13 +74,14 @@ impl AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    let agent_routes = agent::router(state.pool.clone());
+    let agent_routes = agent::router(state.clone());
     Router::new()
         .nest(
             "/api",
             Router::new()
                 .route("/session", get(session).post(login).delete(logout))
                 .route("/portfolio", get(portfolio::load))
+                .route("/cash-flows", get(cash_flows::browser_list))
                 .route("/dividends", get(dividends::browser_list))
                 .route("/dividends/summary", get(dividend_summary::browser_summary))
                 .route("/platforms", post(portfolio::change_platforms))

@@ -13,6 +13,17 @@ pub enum AssetType {
 }
 
 impl AssetType {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Stock => "Stock",
+            Self::Crypto => "Crypto",
+            Self::Realestate => "Realestate",
+            Self::Pension => "Pension",
+            Self::Funds => "Funds",
+            Self::Saving => "Saving",
+        }
+    }
+
     /// Get a human-readable name for the asset type
     pub fn name(&self) -> &'static str {
         match self {

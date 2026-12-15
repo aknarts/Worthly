@@ -43,6 +43,7 @@ GRANT SELECT, INSERT ON worthly.portfolios TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.portfolio_memberships TO 'worthly_owner'@'localhost';
 GRANT SELECT, DELETE ON worthly.sessions TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.dividends TO 'worthly_app'@'localhost';
+GRANT SELECT, INSERT ON worthly.cash_flows TO 'worthly_app'@'localhost';
 GRANT SELECT ON worthly.agent_credentials TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON worthly.agent_credentials TO 'worthly_owner'@'localhost';
 ```
@@ -89,17 +90,29 @@ Set `WORTHLY_MCP_API_PORT` in the MCP client's environment if the backend listen
 | Tool | Purpose |
 | --- | --- |
 | `list_platforms` | Find account IDs and see whether each is active. Inactive platforms can still receive historical valuations. |
+| `change_platforms` | Add or edit a platform, delete an unused platform, or reset to the built-in or supplied list and deactivate others. |
 | `list_snapshot_dates` | Find recorded dates in an optional range. Pass `next_before` as `before` to continue. |
-| `get_status` | Read a date's native balances, invested amounts, manual rates, and revision. |
+| `get_status` | Read a date's native balances, invested amounts, manual rates, snapshot ID, and revision. |
 | `save_status` | Save an explicit current or historical date. Pass the revision from `get_status` when changing an existing snapshot. |
+| `replace_snapshot` | Replace all valuations and rates for the supplied snapshot ID and revision. The replacement can use a different date. |
+| `delete_snapshot` | Delete the snapshot with the supplied ID and revision. |
+| `get_portfolio_overview` | Read CZK net-worth history, latest invested and current values, and platform allocation. |
+| `compare_snapshots` | Compare two saved dates in CZK, including platform contribution, FX, recorded cash flows, and reconciled adjusted change. |
 | `record_dividends` | Append up to 100 dividend payments in one transaction. |
 | `list_dividends` | Read raw payments newest first, optionally by date range and account. Pass `next_before` as `before` with the same filters to continue. |
+| `get_dividend_summary` | Read the CZK dividend chart totals, timeline, top tickers, and missing-rate counts. |
+| `record_cash_flows` | Append up to 500 signed deposits or withdrawals in one transaction. |
+| `list_cash_flows` | Read input money and withdrawals effective between two snapshot dates, with uncertain same-day timing flagged. |
 
 Supply amounts and rates as decimal strings. A valuation is matched by account ID and currency. Omitted values and exchange-rate pairs keep their stored values. A newly added valuation can leave one of its amounts unknown. If an existing snapshot changed since you read it, fetch the new revision and reconcile before saving. Repeating a save whose supplied values are already present returns the current revision without rewriting the snapshot.
 
 For each dividend, pass the payment date, ticker, account ID from `list_platforms`, gross amount, and payment currency. Use exact decimal strings and the original currency codes for both amount and withholding. Omit both tax fields when withholding is unknown. To record known zero withholding, supply `"0"` and its currency.
 
 Use a stable `source_id` per account, such as a broker transaction ID or a stable identifier assigned to an imported row. Two payments with the same details can have different source IDs. An exact replay counts as already recorded. Reusing an ID with different details rejects the entire batch.
+
+The loopback agent API records up to 500 cash flows per transaction with `POST /agent/cash-flows`. The JSON object contains a `cash_flows` array with `source_id`, `account_id`, `date`, `currency`, and `amount` per entry. Give each source entry a stable ID unique within the portfolio. Use positive decimal strings for deposits and negative strings for withdrawals. An exact replay leaves existing records in place. A conflict rejects the batch.
+
+`GET /agent/cash-flows?from=YYYY-MM-DD&through=YYYY-MM-DD` lists activity effective after the opening snapshot and through the closing snapshot. The optional `snapshot_timing` field defaults to `same_day`. Use `next_day` if a same-day snapshot excluded the transaction. Use `unknown` when its inclusion in a same-day snapshot is unclear. The original transaction date is preserved in each case.
 
 Dividend charts use each payment date to report gross totals in CZK. The backend first checks the portfolio's saved rates for that date. It caches the public ECB reference history for other conversions and uses the latest common observation on or before the payment date, up to seven days earlier. The ECB download uses a fixed public URL. Chart totals flag payments whose rate is unavailable.
 

@@ -1,456 +1,466 @@
+use std::{cell::Cell, rc::Rc};
+
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
+use wasm_bindgen_futures::spawn_local;
+use web_sys::HtmlSelectElement;
 use yew::prelude::*;
 use yew_router::prelude::*;
 
-use crate::components::{use_portfolio_context, AllocationChart, EmptyState, NetWorthChart};
-use crate::hooks::SnapshotChange;
-use crate::models::{Currency, StoredSnapshot};
-use crate::routes::Route;
-use crate::utils::{format_date_locale, DashboardStats};
+use crate::{
+    components::{
+        charts::{AllocationChart, NetWorthChart},
+        context::backend_context::BackendContext,
+        use_portfolio_context,
+    },
+    hooks::Theme,
+    models::{compare_platforms, CashFlowPeriod, Currency, PlatformComparison, StoredSnapshot},
+    routes::Route,
+    services::backend,
+    utils::{format_date_locale, DashboardStats},
+};
 
-#[derive(Clone, Copy, PartialEq)]
-enum SortColumn {
-    Platform,
-    Invested,
-    CurrentValue,
-    GainLoss,
-    ReturnPercent,
-}
+use super::dividend_charts::DividendCharts;
 
-#[derive(Clone, Copy, PartialEq)]
-enum SortDirection {
-    Asc,
-    Desc,
-}
-
-impl SortDirection {
-    fn toggle(&self) -> Self {
-        match self {
-            SortDirection::Asc => SortDirection::Desc,
-            SortDirection::Desc => SortDirection::Asc,
-        }
-    }
+#[derive(Properties, PartialEq)]
+pub struct HomeProps {
+    pub theme: Theme,
 }
 
 #[function_component(Home)]
-pub fn home() -> Html {
+pub fn home(props: &HomeProps) -> Html {
     let portfolio = use_portfolio_context();
-    let navigator = use_navigator().unwrap();
-    let sort_column = use_state(|| SortColumn::CurrentValue);
-    let sort_direction = use_state(|| SortDirection::Desc);
-
-    // Check if portfolio is empty
-    if portfolio.handle.is_empty() {
-        return html! { <EmptyState /> };
+    let on_expired = use_context::<BackendContext>().map(|context| context.on_expired);
+    let snapshots = portfolio.handle.snapshots();
+    let currency = Currency::CZK;
+    let dividends_anchor = use_node_ref();
+    let jump_to_dividends =
+        use_location().is_some_and(|location| location.hash() == "#dividend-charts");
+    {
+        let anchor = dividends_anchor.clone();
+        use_effect_with(jump_to_dividends, move |jump| {
+            if *jump {
+                if let Some(element) = anchor.cast::<web_sys::Element>() {
+                    element.scroll_into_view();
+                }
+            }
+        });
     }
 
-    // Get latest and previous snapshots
-    let current_snapshot = portfolio
-        .handle
-        .latest_snapshot()
-        .map(|s| &s.snapshot)
-        .unwrap();
-
-    // Get second latest for comparison (or use latest if only one exists)
-    let snapshots = portfolio.handle.snapshots();
-    let previous_snapshot = if snapshots.len() > 1 {
-        &snapshots[1].snapshot
-    } else {
-        current_snapshot
-    };
-
-    // Use user's preferred currency (for now, default to CZK)
-    let currency = Currency::CZK;
-
-    // Calculate stats
-    let stats = DashboardStats::calculate(current_snapshot, previous_snapshot, currency);
-
-    // Sort entries (convert to display currency for comparison)
-    let mut sorted_entries = current_snapshot.entries.clone();
-    let col = *sort_column;
-    let dir = *sort_direction;
-    let rates = &current_snapshot.exchange_rates;
-
-    sorted_entries.sort_by(|a, b| {
-        let cmp = match col {
-            SortColumn::Platform => a.platform.cmp(&b.platform),
-            SortColumn::Invested => {
-                let a_val = a.invested_in_currency(currency, rates);
-                let b_val = b.invested_in_currency(currency, rates);
-                a_val.cmp(&b_val)
-            }
-            SortColumn::CurrentValue => {
-                let a_val = a.current_value_in_currency(currency, rates);
-                let b_val = b.current_value_in_currency(currency, rates);
-                a_val.cmp(&b_val)
-            }
-            SortColumn::GainLoss => {
-                let a_gain = a.profit_loss();
-                let b_gain = b.profit_loss();
-                a_gain.cmp(&b_gain)
-            }
-            SortColumn::ReturnPercent => a.profit_loss_percent().cmp(&b.profit_loss_percent()),
-        };
-
-        match dir {
-            SortDirection::Asc => cmp,
-            SortDirection::Desc => cmp.reverse(),
-        }
-    });
-
-    // Click handlers for column headers
-    let on_sort = {
-        let sort_column = sort_column.clone();
-        let sort_direction = sort_direction.clone();
-        move |column: SortColumn| {
-            let sort_column = sort_column.clone();
-            let sort_direction = sort_direction.clone();
-            Callback::from(move |_| {
-                if *sort_column == column {
-                    sort_direction.set((*sort_direction).toggle());
-                } else {
-                    sort_column.set(column);
-                    sort_direction.set(SortDirection::Desc);
-                }
-            })
-        }
-    };
-
-    let monthly_change_class = change_class(stats.monthly_change);
-    let total_gain_class = change_class(stats.total_gain_loss);
-
-    // Add snapshot button click handler
-    let on_add_click = {
-        let navigator = navigator.clone();
-        Callback::from(move |_| {
-            navigator.push(&Route::Add);
-        })
-    };
-
-    // Delete snapshot handler
-    let on_delete = {
-        let portfolio = portfolio.clone();
-        Callback::from(move |id: String| {
-            if gloo::dialogs::confirm(&format!(
-                "Are you sure you want to delete this snapshot? This action cannot be undone."
-            )) {
-                portfolio
-                    .handle
-                    .change
-                    .emit((SnapshotChange::Delete(id), Callback::from(|_| ())));
-            }
-        })
-    };
-
-    // Edit snapshot handler
-    let on_edit = {
-        let navigator = navigator.clone();
-        Callback::from(move |id: String| {
-            navigator.push(&Route::Edit { id });
-        })
-    };
-
     html! {
-        <div class="container mt-4">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="container py-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                 <h1 class="mb-0">{"Dashboard"}</h1>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    onclick={on_add_click}
-                >
-                    <i class="bi bi-plus-circle me-2"></i>
-                    {"Add Snapshot"}
-                </button>
+                <Link<Route> to={Route::Add} classes="btn btn-primary">{"Add snapshot"}</Link<Route>>
             </div>
-
-            // Error message
-            {if let Some(error) = &portfolio.handle.error {
-                html! {
-                    <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                        {error}
-                        <button
-                            type="button"
-                            class="btn-close"
-                            data-bs-dismiss="alert"
-                            aria-label="Close"
-                        ></button>
+            if let Some(error) = &portfolio.handle.error {
+                <p class="alert alert-danger" role="alert">{error}</p>
+            }
+            if let Some(latest) = snapshots.first() {
+                <SnapshotComparison snapshots={snapshots.iter().map(|stored| (*stored).clone()).collect::<Vec<_>>()}
+                    on_expired={on_expired.clone()} />
+                <div class="row g-3 mb-4">
+                    <div class="col-lg-8">
+                        <section class="card h-100">
+                            <div class="card-body">
+                                <h2 class="h5">{"Net worth over time"}</h2>
+                                <NetWorthChart
+                                    snapshots={snapshots.iter().map(|stored| (*stored).clone()).collect::<Vec<_>>()}
+                                    {currency}
+                                />
+                            </div>
+                        </section>
                     </div>
-                }
+                    <div class="col-lg-4">
+                        <section class="card h-100">
+                            <div class="card-body">
+                                <h2 class="h5">{"Latest platform allocation"}</h2>
+                                if latest.snapshot.total_value_in_currency(currency).is_some() {
+                                    <AllocationChart snapshot={latest.snapshot.clone()} {currency} />
+                                } else {
+                                    <p class="text-body-secondary">
+                                        {"Allocation needs a value and exchange rate for every platform."}
+                                    </p>
+                                }
+                            </div>
+                        </section>
+                    </div>
+                </div>
             } else {
-                html! {}
-            }}
-
-            // Summary cards
-            <div class="row g-3 mb-4">
-                <div class="col-md-4">
-                    <div class="card summary-card">
-                        <div class="card-body">
-                            <h5 class="card-title">{"Total Net Worth"}</h5>
-                            <p class="card-value amount">{stats.format_currency(stats.current_value)}</p>
-                            <small class="text-muted">{format!("As of {}", format_date_locale(current_snapshot.date))}</small>
-                        </div>
+                <p class="text-body-secondary">{"Save a snapshot to see your portfolio value and history."}</p>
+            }
+            if let Some(on_expired) = on_expired {
+                <section id="dividend-charts" ref={dividends_anchor} aria-label="Dividend charts">
+                    <div class="d-flex justify-content-end mb-2">
+                        <Link<Route> to={Route::Dividends} classes="btn btn-sm btn-outline-secondary">
+                            {"View dividend ledger"}
+                        </Link<Route>>
                     </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="card summary-card">
-                        <div class="card-body">
-                            <h5 class="card-title">{"Monthly Change"}</h5>
-                            <p class={classes!("card-value", "amount", monthly_change_class)}>
-                                {stats.format_currency(stats.monthly_change)}
-                            </p>
-                            <small class="text-muted">
-                                {stats.monthly_change_percent.map(|percent| format!("{} vs last month", DashboardStats::format_percent(percent)))}
-                            </small>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="card summary-card">
-                        <div class="card-body">
-                            <h5 class="card-title">{"Total Gain/Loss"}</h5>
-                            <p class={classes!("card-value", "amount", total_gain_class)}>
-                                {stats.format_currency(stats.total_gain_loss)}
-                            </p>
-                            <small class="text-muted">
-                                {stats.total_gain_loss_percent.map(|percent| format!("{} return", DashboardStats::format_percent(percent)))}
-                            </small>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            // Recent Snapshots list
-            <div class="card mb-4">
-                <div class="card-header">
-                    <h5 class="mb-0">{"Recent Snapshots"}</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-hover">
-                            <thead>
-                                <tr>
-                                    <th>{"Date"}</th>
-                                    <th class="amount">{"Platforms"}</th>
-                                    <th class="amount">{"Total Value"}</th>
-                                    <th class="text-end">{"Actions"}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {for portfolio.handle.snapshots().iter().map(|stored| {
-                                    let snapshot = &stored.snapshot;
-                                    let snapshot_id = stored.id.clone();
-                                    let total = snapshot.total_value_in_currency(currency);
-
-                                    let on_edit_click = {
-                                        let on_edit = on_edit.clone();
-                                        let id = snapshot_id.clone();
-                                        Callback::from(move |_| {
-                                            on_edit.emit(id.clone());
-                                        })
-                                    };
-
-                                    let on_delete_click = {
-                                        let on_delete = on_delete.clone();
-                                        let id = snapshot_id.clone();
-                                        Callback::from(move |_| {
-                                            on_delete.emit(id.clone());
-                                        })
-                                    };
-
-                                    html! {
-                                        <tr>
-                                            <td><strong>{format_date_locale(snapshot.date)}</strong></td>
-                                            <td class="amount">{snapshot.platform_count()}</td>
-                                            <td class="amount">{DashboardStats::format_currency(&stats, total)}</td>
-                                            <td class="text-end">
-                                                <div class="btn-group btn-group-sm" role="group">
-                                                    <button
-                                                        type="button"
-                                                        class="btn btn-outline-primary"
-                                                        onclick={on_edit_click}
-                                                        title="Edit snapshot"
-                                                    >
-                                                        <i class="bi bi-pencil"></i>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        class="btn btn-outline-danger"
-                                                        onclick={on_delete_click}
-                                                        title="Delete snapshot"
-                                                    >
-                                                        <i class="bi bi-trash"></i>
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    }
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            // Charts
-            <div class="row g-3 mb-4">
-                <div class="col-lg-8">
-                    <div class="card">
-                        <div class="card-header">
-                            <h5 class="mb-0">{"Net Worth Over Time"}</h5>
-                        </div>
-                        <div class="card-body">
-                            <NetWorthChart
-                                snapshots={portfolio.handle.snapshots().into_iter().cloned().collect::<Vec<StoredSnapshot>>()}
-                                currency={currency}
-                            />
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-4">
-                    <div class="card">
-                        <div class="card-header">
-                            <h5 class="mb-0">{"Platform Allocation"}</h5>
-                        </div>
-                        <div class="card-body">
-                            {if stats.current_value.is_some() {
-                                html! { <AllocationChart snapshot={current_snapshot.clone()} {currency} /> }
-                            } else {
-                                html! { <p class="text-muted">{"Allocation is unavailable until values and exchange rates are complete."}</p> }
-                            }}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            // Platform breakdown
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="mb-0">{"Platform Breakdown"}</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-hover platform-table">
-                            <thead>
-                                <tr>
-                                    <th
-                                        class={classes!(
-                                            "sortable",
-                                            (*sort_column == SortColumn::Platform).then(|| match *sort_direction {
-                                                SortDirection::Asc => "sort-asc",
-                                                SortDirection::Desc => "sort-desc",
-                                            })
-                                        )}
-                                        onclick={on_sort(SortColumn::Platform)}
-                                    >
-                                        {"Platform"}
-                                    </th>
-                                    <th
-                                        class={classes!(
-                                            "amount",
-                                            "sortable",
-                                            (*sort_column == SortColumn::Invested).then(|| match *sort_direction {
-                                                SortDirection::Asc => "sort-asc",
-                                                SortDirection::Desc => "sort-desc",
-                                            })
-                                        )}
-                                        onclick={on_sort(SortColumn::Invested)}
-                                    >
-                                        {"Invested"}
-                                    </th>
-                                    <th
-                                        class={classes!(
-                                            "amount",
-                                            "sortable",
-                                            (*sort_column == SortColumn::CurrentValue).then(|| match *sort_direction {
-                                                SortDirection::Asc => "sort-asc",
-                                                SortDirection::Desc => "sort-desc",
-                                            })
-                                        )}
-                                        onclick={on_sort(SortColumn::CurrentValue)}
-                                    >
-                                        {"Current Value"}
-                                    </th>
-                                    <th
-                                        class={classes!(
-                                            "amount",
-                                            "sortable",
-                                            (*sort_column == SortColumn::GainLoss).then(|| match *sort_direction {
-                                                SortDirection::Asc => "sort-asc",
-                                                SortDirection::Desc => "sort-desc",
-                                            })
-                                        )}
-                                        onclick={on_sort(SortColumn::GainLoss)}
-                                    >
-                                        {"Gain/Loss"}
-                                    </th>
-                                    <th
-                                        class={classes!(
-                                            "amount",
-                                            "sortable",
-                                            (*sort_column == SortColumn::ReturnPercent).then(|| match *sort_direction {
-                                                SortDirection::Asc => "sort-asc",
-                                                SortDirection::Desc => "sort-desc",
-                                            })
-                                        )}
-                                        onclick={on_sort(SortColumn::ReturnPercent)}
-                                    >
-                                        {"Return %"}
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {for sorted_entries.iter().map(|entry| {
-                                    // Convert values to display currency
-                                    let invested = entry.invested_in_currency(currency, rates);
-                                    let current_value = entry.current_value_in_currency(currency, rates);
-                                    let gain_loss = current_value.zip(invested)
-                                        .and_then(|(current, invested)| current.checked_sub(invested));
-                                    let gain_loss_class = change_class(gain_loss);
-
-                                    html! {
-                                        <tr>
-                                            <td><strong>{&entry.platform}</strong>{" ("}{entry.currency.code()}{")"}</td>
-                                            <td class="amount">{DashboardStats::format_currency(&stats, invested)}</td>
-                                            <td class="amount">{DashboardStats::format_currency(&stats, current_value)}</td>
-                                            <td class={classes!("amount", gain_loss_class)}>
-                                                {DashboardStats::format_currency(&stats, gain_loss)}
-                                            </td>
-                                            <td class={classes!("amount", gain_loss_class)}>
-                                                {DashboardStats::format_optional_percent(entry.profit_loss_percent())}
-                                            </td>
-                                        </tr>
-                                    }
-                                })}
-                            </tbody>
-                            <tfoot>
-                                <tr class="fw-bold">
-                                    <td>{"Total"}</td>
-                                    <td class="amount">{stats.format_currency(stats.total_invested)}</td>
-                                    <td class="amount">{stats.format_currency(stats.current_value)}</td>
-                                    <td class={classes!("amount", total_gain_class)}>
-                                        {stats.format_currency(stats.total_gain_loss)}
-                                    </td>
-                                    <td class={classes!("amount", total_gain_class)}>
-                                        {DashboardStats::format_optional_percent(stats.total_gain_loss_percent)}
-                                    </td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
-                </div>
-            </div>
+                    <DividendCharts {on_expired} theme={props.theme} />
+                </section>
+            }
         </div>
     }
 }
 
+#[derive(Properties, PartialEq)]
+struct ComparisonProps {
+    snapshots: Vec<StoredSnapshot>,
+    on_expired: Option<Callback<()>>,
+}
+
+#[function_component(SnapshotComparison)]
+fn snapshot_comparison(props: &ComparisonProps) -> Html {
+    let selected_opening = use_state(|| None::<NaiveDate>);
+    let selected_closing = use_state(|| None::<NaiveDate>);
+    let order = use_state(|| String::from("contribution"));
+    let closing = props
+        .snapshots
+        .iter()
+        .find(|stored| Some(stored.snapshot.date) == *selected_closing)
+        .unwrap_or(&props.snapshots[0]);
+    let earlier = props
+        .snapshots
+        .iter()
+        .filter(|stored| stored.snapshot.date < closing.snapshot.date);
+    let opening = earlier
+        .clone()
+        .find(|stored| Some(stored.snapshot.date) == *selected_opening)
+        .or_else(|| earlier.clone().next());
+    let dates = opening.map(|stored| (stored.snapshot.date, closing.snapshot.date));
+    let cash_flows = use_cash_flows(dates, props.on_expired.clone());
+    let response = cash_flows.as_deref();
+    let period = response.and_then(|result| result.as_ref().ok());
+    let mut rows = opening
+        .map(|stored| compare_platforms(&stored.snapshot, &closing.snapshot, period))
+        .unwrap_or_default();
+    let sort_amount = |row: &PlatformComparison<'_>| match order.as_str() {
+        "relative" => row.change_percent,
+        "adjusted" => row.adjusted_percent,
+        _ => row.change,
+    };
+    rows.sort_by(|left, right| {
+        sort_amount(right)
+            .cmp(&sort_amount(left))
+            .then_with(|| left.platform.cmp(right.platform))
+    });
+
+    let stats = opening.map(|opening| {
+        DashboardStats::calculate(&closing.snapshot, &opening.snapshot, Currency::CZK)
+    });
+    let closing_value = closing.snapshot.total_value_in_currency(Currency::CZK);
+    let gain = closing
+        .snapshot
+        .total_profit_loss_in_currency(Currency::CZK);
+    let show_cash_flows = props.on_expired.is_some();
+    let opening_changed = {
+        let selection = selected_opening.clone();
+        Callback::from(move |event: Event| selection.set(selected_date(event)))
+    };
+    let closing_changed =
+        Callback::from(move |event: Event| selected_closing.set(selected_date(event)));
+    let order_changed = {
+        let order = order.clone();
+        Callback::from(move |event: Event| {
+            order.set(event.target_unchecked_into::<HtmlSelectElement>().value());
+        })
+    };
+
+    html! {
+        <section class="mb-4" aria-labelledby="snapshot-comparison">
+            <div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+                <h2 id="snapshot-comparison" class="h4 mb-0">{"Snapshot comparison"}</h2>
+                if props.snapshots.len() > 1 {
+                    <div class="dashboard-dates">
+                        <div>
+                            <label for="opening-snapshot" class="form-label small mb-1">{"Opening snapshot"}</label>
+                            <select id="opening-snapshot" class="form-select" onchange={opening_changed}
+                                disabled={opening.is_none()}>
+                                if opening.is_none() {
+                                    <option selected={true}>{"No earlier snapshot"}</option>
+                                }
+                                {for earlier.map(|stored| date_option(stored, opening))}
+                            </select>
+                        </div>
+                        <div>
+                            <label for="closing-snapshot" class="form-label small mb-1">{"Closing snapshot"}</label>
+                            <select id="closing-snapshot" class="form-select" onchange={closing_changed}>
+                                {for props.snapshots.iter().take(props.snapshots.len() - 1)
+                                    .map(|stored| date_option(stored, Some(closing)))}
+                            </select>
+                        </div>
+                    </div>
+                }
+            </div>
+            <dl class="dashboard-summary row g-3 mb-4 border-top border-bottom py-3">
+                <div class="col-12 col-sm-4">
+                    <dt class="text-body-secondary fw-medium">{"Closing net worth (CZK)"}</dt>
+                    <dd class="dashboard-metric mb-1">{amount(closing_value)}</dd>
+                    <dd class="small text-body-secondary mb-0">{format_date_locale(closing.snapshot.date)}</dd>
+                </div>
+                <div class="col-6 col-sm-4">
+                    <dt class="text-body-secondary fw-medium">{"Change in net worth (CZK)"}</dt>
+                    <dd class={classes!("dashboard-metric", "mb-1", change_class(stats.as_ref().and_then(|s| s.monthly_change)))}>
+                        {signed_amount(stats.as_ref().and_then(|s| s.monthly_change))}
+                    </dd>
+                    <dd class="small text-body-secondary mb-0">
+                        {percent(stats.as_ref().and_then(|s| s.monthly_change_percent))}
+                    </dd>
+                </div>
+                <div class="col-6 col-sm-4">
+                    <dt class="text-body-secondary fw-medium">{"Closing value above invested (CZK)"}</dt>
+                    <dd class={classes!("dashboard-metric", "mb-1", change_class(gain))}>{signed_amount(gain)}</dd>
+                    <dd class="small text-body-secondary mb-0">
+                        {percent(closing.snapshot.total_profit_loss_percent(Currency::CZK))}
+                    </dd>
+                </div>
+            </dl>
+            if opening.is_some() {
+                <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+                    <h3 class="h5 mb-0">{"Change by platform"}</h3>
+                    <div class="d-flex align-items-center gap-2">
+                        <label for="platform-order" class="small text-nowrap">{"Sort by"}</label>
+                        <select id="platform-order" class="form-select form-select-sm" onchange={order_changed}>
+                            <option value="contribution" selected={order.as_str() == "contribution"}>{"Contribution"}</option>
+                            <option value="relative" selected={order.as_str() == "relative"}>{"Balance change %"}</option>
+                            if show_cash_flows {
+                                <option value="adjusted" selected={order.as_str() == "adjusted"}>{"Adjusted change %"}</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="table-responsive dashboard-comparison" tabindex="0" role="region" aria-label="Platform changes">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th scope="col">{"Platform"}</th>
+                                <th scope="col" class="text-end">{"Opening CZK"}</th>
+                                <th scope="col" class="text-end">{"Closing CZK"}</th>
+                                <th scope="col" class="text-end">{"Contribution CZK"}</th>
+                                <th scope="col" class="text-end">{"Balance change %"}</th>
+                                <th scope="col" class="text-end">{"FX effect CZK"}</th>
+                                if show_cash_flows {
+                                    <th scope="col" class="text-end">{"Net cash flows CZK"}</th>
+                                    <th scope="col" class="text-end">{"Adjusted change CZK"}</th>
+                                    <th scope="col" class="text-end">{"Adjusted change %"}</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>{for rows.iter().map(|row| comparison_row(row, show_cash_flows))}</tbody>
+                    </table>
+                </div>
+                <p class="small text-body-secondary mt-2 mb-2">
+                    {"Contribution is the change in each platform’s CZK balance. Entries present on one date affect the total through snapshot coverage."}
+                    if show_cash_flows {
+                        {" Adjusted change removes FX and recorded cash flows, requires invested amounts to reconcile, and uses opening value for the percentage. Cash flows use closing exchange rates."}
+                    }
+                </p>
+                if show_cash_flows {
+                    {match response {
+                        Some(Ok(period)) => cash_flow_details(period),
+                        Some(Err(message)) => html! { <p class="alert alert-warning" role="alert">{message}</p> },
+                        None => html! { <p class="small text-body-secondary" role="status">{"Loading cash flows…"}</p> },
+                    }}
+                }
+            } else {
+                <p class="text-body-secondary">{"Save a second snapshot to compare platform changes."}</p>
+            }
+            {closing_holdings(closing)}
+        </section>
+    }
+}
+
+#[hook]
+fn use_cash_flows(
+    dates: Option<(NaiveDate, NaiveDate)>,
+    on_expired: Option<Callback<()>>,
+) -> Option<Rc<Result<CashFlowPeriod, String>>> {
+    let result = use_state(|| None);
+    {
+        let result = result.clone();
+        use_effect_with((dates, on_expired), move |(dates, on_expired)| {
+            let cancelled = Rc::new(Cell::new(false));
+            if let (Some((from, before)), Some(on_expired)) = (*dates, on_expired.clone()) {
+                let cancelled = cancelled.clone();
+                spawn_local(async move {
+                    let response =
+                        backend::load_cash_flows(&from.to_string(), &before.to_string()).await;
+                    if cancelled.get() {
+                        return;
+                    }
+                    match response {
+                        Ok(period) => result.set(Some(((from, before), Rc::new(Ok(period))))),
+                        Err(error) if error.signed_out() => on_expired.emit(()),
+                        Err(error) => {
+                            result.set(Some(((from, before), Rc::new(Err(error.message)))))
+                        }
+                    }
+                });
+            }
+            move || cancelled.set(true)
+        });
+    }
+    result
+        .as_ref()
+        .filter(|(range, _)| Some(*range) == dates)
+        .map(|(_, response)| Rc::clone(response))
+}
+
+fn selected_date(event: Event) -> Option<NaiveDate> {
+    event
+        .target_unchecked_into::<HtmlSelectElement>()
+        .value()
+        .parse()
+        .ok()
+}
+
+fn date_option(stored: &StoredSnapshot, selected: Option<&StoredSnapshot>) -> Html {
+    let date = stored.snapshot.date;
+    html! {
+        <option value={date.to_string()} selected={selected.is_some_and(|selected| selected.id == stored.id)}>
+            {format_date_locale(date)}
+        </option>
+    }
+}
+
+fn comparison_row(row: &PlatformComparison<'_>, show_cash_flows: bool) -> Html {
+    html! {
+        <tr key={row.platform.to_owned()}>
+            <th scope="row">
+                {row.platform}
+                if !row.coverage.is_empty() {
+                    <small class="d-block fw-normal text-body-secondary">{row.coverage}</small>
+                }
+            </th>
+            <td class="amount">{amount(row.opening)}</td>
+            <td class="amount">{amount(row.closing)}</td>
+            {change_cell(row.change, signed_amount)}
+            {change_cell(row.change_percent, percent)}
+            {change_cell(row.fx, signed_amount)}
+            if show_cash_flows {
+                <td class="amount">{signed_amount(row.cash_flow)}</td>
+                {change_cell(row.adjusted, signed_amount)}
+                {change_cell(row.adjusted_percent, percent)}
+            }
+        </tr>
+    }
+}
+
+fn closing_holdings(closing: &StoredSnapshot) -> Html {
+    let snapshot = &closing.snapshot;
+    let mut entries: Vec<_> = snapshot.entries.iter().collect();
+    entries.sort_by_cached_key(|entry| {
+        std::cmp::Reverse(entry.current_value_in_currency(Currency::CZK, &snapshot.exchange_rates))
+    });
+    html! {
+        <details class="mt-3">
+            <summary>{"Closing holdings and invested amounts"}</summary>
+            <div class="table-responsive mt-2">
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            <th scope="col">{"Platform"}</th>
+                            <th scope="col" class="text-end">{"Invested CZK"}</th>
+                            <th scope="col" class="text-end">{"Closing CZK"}</th>
+                            <th scope="col" class="text-end">{"Gain/loss CZK"}</th>
+                            <th scope="col" class="text-end">{"Gain/loss %"}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {for entries.into_iter().map(|entry| {
+                            let invested = entry.invested_in_currency(Currency::CZK, &snapshot.exchange_rates);
+                            let value = entry.current_value_in_currency(Currency::CZK, &snapshot.exchange_rates);
+                            let gain = value.zip(invested).and_then(|(value, invested)| value.checked_sub(invested));
+                            html! {
+                                <tr>
+                                    <th scope="row">{format!("{} ({})", entry.platform, entry.currency)}</th>
+                                    <td class="amount">{amount(invested)}</td>
+                                    <td class="amount">{amount(value)}</td>
+                                    {change_cell(gain, signed_amount)}
+                                    {change_cell(entry.profit_loss_percent(), percent)}
+                                </tr>
+                            }
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+}
+
+fn cash_flow_details(period: &CashFlowPeriod) -> Html {
+    if period.cash_flows.is_empty() {
+        return html! { <p class="small text-body-secondary mb-0">{"No cash flows recorded in this period."}</p> };
+    }
+    html! {
+        <details class="mt-3">
+            <summary>{format!("Recorded cash flows ({})", period.cash_flows.len())}</summary>
+            <p class="small text-body-secondary my-2">
+                {"Flows follow the workbook’s same-day inclusion rules where known."}
+            </p>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            <th scope="col">{"Date"}</th>
+                            <th scope="col">{"Platform"}</th>
+                            <th scope="col" class="text-end">{"Amount in original currency"}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {for period.cash_flows.iter().map(|flow| html! {
+                            <tr key={flow.source_id.clone()}>
+                                <td>
+                                    {format_date_locale(flow.date)}
+                                    if flow.uncertain_boundary {
+                                        <small class="d-block text-body-secondary">{"Snapshot timing unclear"}</small>
+                                    }
+                                </td>
+                                <th scope="row">{&flow.platform}</th>
+                                <td class="amount">{format!("{} {}", signed_amount(Some(flow.amount)), flow.currency)}</td>
+                            </tr>
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+}
+
+fn change_cell(value: Option<Decimal>, format: fn(Option<Decimal>) -> String) -> Html {
+    html! { <td class={classes!("amount", change_class(value))}>{format(value)}</td> }
+}
+
+fn amount(value: Option<Decimal>) -> String {
+    value
+        .map(|amount| DashboardStats::format_decimal(amount.round_dp(2)))
+        .unwrap_or_else(|| "—".into())
+}
+
+fn signed_amount(value: Option<Decimal>) -> String {
+    let rounded = value.map(|amount| amount.round_dp(2));
+    let formatted = amount(rounded);
+    if rounded.is_some_and(|amount| amount > Decimal::ZERO) {
+        format!("+{formatted}")
+    } else {
+        formatted
+    }
+}
+
+fn percent(value: Option<Decimal>) -> String {
+    value
+        .map(|value| DashboardStats::format_percent(value.round_dp(2)))
+        .unwrap_or_else(|| "—".into())
+}
+
 fn change_class(amount: Option<Decimal>) -> Option<&'static str> {
-    amount.map(|amount| {
-        if amount >= Decimal::ZERO {
-            "gain"
+    amount.map(|amount| amount.round_dp(2)).and_then(|amount| {
+        if amount > Decimal::ZERO {
+            Some("text-success")
+        } else if amount < Decimal::ZERO {
+            Some("text-danger")
         } else {
-            "loss"
+            None
         }
     })
 }

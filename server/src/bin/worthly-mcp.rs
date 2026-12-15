@@ -13,10 +13,15 @@ use rmcp::{
 use serde::{de::DeserializeOwned, Deserialize};
 use std::{path::Path, process::ExitCode, time::Duration};
 use worthly_server::agent::{
-    self, DateRange, Dates, Platforms, SaveStatus, Saved, SnapshotDate, Status, TOKEN_FILE_ENV,
+    self, ChangePlatforms, Completed, DateRange, Dates, Platforms, ReplaceSnapshot, SaveStatus,
+    Saved, SnapshotDate, SnapshotGuard, Status, TOKEN_FILE_ENV,
 };
 
-use worthly_server::dividends::{DividendPage, DividendQuery, RecordDividends, RecordedDividends};
+use worthly_server::{
+    analytics::{PortfolioOverview, SnapshotComparison},
+    cash_flows::{CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows},
+    dividends::{DividendPage, DividendQuery, DividendSummary, RecordDividends, RecordedDividends},
+};
 
 #[derive(Clone)]
 struct WorthlyMcp {
@@ -35,6 +40,26 @@ impl WorthlyMcp {
     )]
     async fn list_platforms(&self) -> ToolResult<Platforms> {
         response(self.client.get(format!("{}/platforms", self.base))).await
+    }
+
+    #[tool(
+        description = "Add, update, remove, or reset tracked platform settings. Update identifies the platform by its current name. A platform with history cannot be deleted. Reset deactivates platforms outside the supplied list.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn change_platforms(
+        &self,
+        Parameters(request): Parameters<ChangePlatforms>,
+    ) -> ToolResult<Completed> {
+        response(
+            self.client
+                .post(format!("{}/platforms", self.base))
+                .json(&request.change),
+        )
+        .await
     }
 
     #[tool(
@@ -85,6 +110,72 @@ impl WorthlyMcp {
     }
 
     #[tool(
+        description = "Replace a saved snapshot, optionally moving it to another date. Requires the ID and current revision from get_status. Supply the complete set of valuations and rates.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn replace_snapshot(
+        &self,
+        Parameters(request): Parameters<ReplaceSnapshot>,
+    ) -> ToolResult<Saved> {
+        response(
+            self.client
+                .put(format!("{}/snapshots", self.base))
+                .json(&request),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Delete one saved snapshot and its valuations and rates. Requires its ID and current revision from get_status.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_snapshot(
+        &self,
+        Parameters(request): Parameters<SnapshotGuard>,
+    ) -> ToolResult<Completed> {
+        response(
+            self.client
+                .delete(format!("{}/snapshots", self.base))
+                .json(&request),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Read the dashboard's CZK net-worth history, latest snapshot totals, and allocation by platform.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_portfolio_overview(&self) -> ToolResult<PortfolioOverview> {
+        response(self.client.get(format!("{}/overview", self.base))).await
+    }
+
+    #[tool(
+        description = "Compare two saved snapshots using the dashboard's CZK calculation. Returns each platform’s contribution, balance change, FX effect, net cash flows, and adjusted change where the data reconciles.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn compare_snapshots(
+        &self,
+        Parameters(range): Parameters<CashFlowRange>,
+    ) -> ToolResult<SnapshotComparison> {
+        response(
+            self.client
+                .get(format!("{}/comparison", self.base))
+                .query(&range),
+        )
+        .await
+    }
+
+    #[tool(
         description = "List raw dividend payments newest first. Filter by date or account and pass next_before as before to continue.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -98,6 +189,14 @@ impl WorthlyMcp {
                 .query(&query),
         )
         .await
+    }
+
+    #[tool(
+        description = "Read the dashboard's gross dividend charts in CZK, including year and month totals, top tickers, and missing exchange-rate counts.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    async fn get_dividend_summary(&self) -> ToolResult<DividendSummary> {
+        response(self.client.get(format!("{}/dividends/summary", self.base))).await
     }
 
     #[tool(
@@ -120,6 +219,43 @@ impl WorthlyMcp {
         )
         .await
     }
+
+    #[tool(
+        description = "List dated cash flows for a snapshot comparison. Give the opening date as from and the closing date as through. Reports transactions with unclear same-day timing separately through uncertain_boundary.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_cash_flows(
+        &self,
+        Parameters(range): Parameters<CashFlowRange>,
+    ) -> ToolResult<CashFlowPeriod> {
+        response(
+            self.client
+                .get(format!("{}/cash-flows", self.base))
+                .query(&range),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Record up to 500 cash flows atomically. Use a stable portfolio-wide source ID, positive amounts for deposits, and negative amounts for withdrawals. Exact retries are skipped. Conflicting source IDs reject the batch.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn record_cash_flows(
+        &self,
+        Parameters(request): Parameters<RecordCashFlows>,
+    ) -> ToolResult<RecordedCashFlows> {
+        response(
+            self.client
+                .post(format!("{}/cash-flows", self.base))
+                .json(&request),
+        )
+        .await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -130,8 +266,11 @@ impl ServerHandler for WorthlyMcp {
             .with_instructions(
                 "Use list_platforms to resolve account IDs. Use exact decimal strings and the \
                  original currencies. Before updating a snapshot with save_status, read its latest \
-                 revision with get_status. Use record_dividends for raw dividend payments, with a \
-                 stable source ID per account and both withholding fields omitted when unknown.",
+                 revision with get_status. Read the snapshot ID and revision with get_status before \
+                 replacing or deleting a snapshot. Use record_dividends for raw dividend payments, with a \
+                 stable source ID per account and both withholding fields omitted when unknown. \
+                 Use record_cash_flows for input money and withdrawals, with stable source IDs \
+                 unique within the portfolio.",
             )
     }
 }

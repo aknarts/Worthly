@@ -35,9 +35,9 @@ pub struct ValuationInput {
     pub account_id: String,
     /// Native currency of this valuation (CZK, USD, or EUR).
     pub currency: String,
-    /// Exact current balance as a decimal string. Omit to keep the value unchanged.
+    /// Exact current balance as a decimal string.
     pub balance: Option<String>,
-    /// Exact invested amount as a decimal string. Omit to keep the value unchanged.
+    /// Exact invested amount as a decimal string.
     pub invested_amount: Option<String>,
 }
 
@@ -61,12 +61,79 @@ pub struct SaveStatus {
     pub date: String,
     /// The revision returned by get_status for this date. Omit when creating a new snapshot.
     pub expected_revision: Option<String>,
-    /// Up to 50 valuations to fill or change. Other accounts and currencies stay as recorded.
+    /// Up to 50 valuations to fill or change. Omitted values, accounts, and currencies stay as recorded.
     #[serde(default)]
     pub valuations: Vec<ValuationInput>,
     /// Supplied currency pairs are saved as given. Omitted rates stay as recorded.
     #[serde(default)]
     pub exchange_rates: Vec<RateInput>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotGuard {
+    /// Stable snapshot ID from get_status.
+    pub snapshot_id: String,
+    /// The latest revision returned by get_status for that snapshot ID.
+    pub expected_revision: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReplaceSnapshot {
+    /// Stable snapshot ID from get_status.
+    pub snapshot_id: String,
+    /// The latest revision returned by get_status for that snapshot ID.
+    pub expected_revision: String,
+    /// The date the replacement should have, in YYYY-MM-DD.
+    pub date: String,
+    /// Complete replacement valuations. Omitted accounts and currencies are removed.
+    /// Omitted balances and invested amounts are saved as unknown.
+    pub valuations: Vec<ValuationInput>,
+    /// Complete replacement rates. Supply an empty list to clear all saved rates.
+    pub exchange_rates: Vec<RateInput>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformSettings {
+    pub name: String,
+    /// Stock, Crypto, Realestate, Pension, Funds, or Saving.
+    pub asset_type: String,
+    pub active: bool,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlatformChange {
+    Add {
+        platform: PlatformSettings,
+    },
+    /// Name identifies the existing platform. Supply the desired name and settings in platform.
+    Update {
+        name: String,
+        platform: PlatformSettings,
+    },
+    /// Deletes an unused platform by its current name.
+    Delete {
+        name: String,
+    },
+    /// Applies the supplied platform list and marks all other platforms inactive.
+    /// Omit defaults to use the app's built-in list.
+    Reset {
+        defaults: Option<Vec<PlatformSettings>>,
+    },
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChangePlatforms {
+    pub change: PlatformChange,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct Completed {
+    pub success: bool,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, sqlx::FromRow)]
@@ -91,6 +158,7 @@ pub struct Dates {
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub struct Status {
     pub date: String,
+    pub id: Option<String>,
     pub revision: Option<String>,
     pub valuations: Vec<ValuationInput>,
     pub exchange_rates: Vec<RateInput>,

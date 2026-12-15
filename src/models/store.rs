@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::snapshot::PortfolioSnapshot;
+use super::PortfolioSnapshot;
 
 /// Main storage container for all portfolio data
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

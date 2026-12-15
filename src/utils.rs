@@ -3,7 +3,7 @@ use js_sys::{Array, Date as JsDate, Object, Reflect};
 use rust_decimal::Decimal;
 use wasm_bindgen::JsValue;
 
-use crate::models::{Currency, PortfolioSnapshot};
+use crate::models::{percent_change, Currency, PortfolioSnapshot};
 
 /// Dashboard statistics and calculations
 pub struct DashboardStats {
@@ -28,18 +28,7 @@ impl DashboardStats {
         let monthly_change = current_value
             .zip(previous_value)
             .and_then(|(current, previous)| current.checked_sub(previous));
-        let monthly_change_percent =
-            monthly_change
-                .zip(previous_value)
-                .and_then(|(change, previous)| {
-                    if previous > Decimal::ZERO {
-                        change
-                            .checked_div(previous)?
-                            .checked_mul(Decimal::from(100))
-                    } else {
-                        Some(Decimal::ZERO)
-                    }
-                });
+        let monthly_change_percent = percent_change(monthly_change, previous_value);
 
         Self {
             current_value,

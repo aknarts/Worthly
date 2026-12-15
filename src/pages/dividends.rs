@@ -5,19 +5,11 @@ use yew::prelude::*;
 
 use crate::{
     components::{context::backend_context::BackendContext, Loading},
-    hooks::Theme,
     services::backend::{self, DividendPage},
 };
 
-use super::dividend_charts::DividendCharts;
-
-#[derive(Properties, PartialEq)]
-pub struct DividendsProps {
-    pub theme: Theme,
-}
-
 #[function_component(Dividends)]
-pub fn dividends(props: &DividendsProps) -> Html {
+pub fn dividends() -> Html {
     let backend_context = use_context::<BackendContext>();
     let on_expired = backend_context.map(|context| context.on_expired);
     let cursors = use_state(Vec::<String>::new);
@@ -130,10 +122,10 @@ pub fn dividends(props: &DividendsProps) -> Html {
     };
     html! {
         <div class="container py-4">
-            <h1 class="mb-3">{"Dividends"}</h1>
-            if let Some(on_expired) = on_expired {
-                <DividendCharts {on_expired} theme={props.theme} />
-            }
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h1 class="mb-0">{"Dividends"}</h1>
+                <a class="btn btn-outline-secondary" href="/#dividend-charts">{"Dividend charts"}</a>
+            </div>
             {content}
         </div>
     }

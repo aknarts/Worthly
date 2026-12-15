@@ -1,23 +1,22 @@
-mod currency;
 mod deposit;
 mod dividend;
-mod exchange;
 mod income;
-mod platform;
 mod settings;
-mod snapshot;
 mod status;
 mod stock;
 mod store;
 
-pub use currency::Currency;
+#[path = "../../shared/portfolio/mod.rs"]
+mod portfolio;
+
 pub use deposit::Deposit;
 pub use dividend::Dividend;
-pub use exchange::ExchangeRate;
 pub use income::IncomeRecord;
-pub use platform::{AssetType, PlatformConfig};
+pub use portfolio::{
+    compare_platforms, percent_change, AssetType, CashFlowPeriod, Currency, ExchangeRate,
+    PlatformComparison, PlatformConfig, PlatformEntry, PortfolioSnapshot,
+};
 pub use settings::UserSettings;
-pub use snapshot::{PlatformEntry, PortfolioSnapshot};
 pub use status::PlatformStatus;
 pub use stock::{StockHolding, StockType};
 pub use store::{DataSource, PortfolioStore, SnapshotMetadata, StoredSnapshot, SyncStatus};

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::currency::Currency;
 use super::exchange::ExchangeRate;
 
-/// Entry for a single platform in a portfolio snapshot
+/// A platform valuation in its original currency.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlatformEntry {
     /// Platform name

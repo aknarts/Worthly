@@ -4,11 +4,15 @@ use sqlx::ConnectOptions;
 use std::path::Path;
 
 pub mod agent;
+pub mod analytics;
 pub mod api;
+pub mod cash_flows;
 pub mod dividends;
 #[path = "../../shared/ecb_rates.rs"]
 mod ecb_rates;
 pub mod owners;
+#[path = "../../shared/portfolio/mod.rs"]
+pub mod portfolio;
 pub mod snapshots;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();

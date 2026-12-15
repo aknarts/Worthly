@@ -56,6 +56,11 @@ pub fn navbar(props: &NavbarProps) -> Html {
                             </Link<Route>>
                         </li>
                         <li class="nav-item">
+                            <Link<Route> to={Route::Snapshots} classes="nav-link">
+                                {"Snapshots"}
+                            </Link<Route>>
+                        </li>
+                        <li class="nav-item">
                             <Link<Route> to={Route::Platforms} classes="nav-link">
                                 {"Platforms"}
                             </Link<Route>>
@@ -67,11 +72,6 @@ pub fn navbar(props: &NavbarProps) -> Html {
                                 </Link<Route>>
                             </li>
                         }
-                        <li class="nav-item">
-                            <Link<Route> to={Route::Add} classes="nav-link">
-                                {"Add Entry"}
-                            </Link<Route>>
-                        </li>
                     </ul>
                     <ul class="navbar-nav">
                         <li class="nav-item">

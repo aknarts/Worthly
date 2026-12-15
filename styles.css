@@ -112,6 +112,41 @@
     text-align: right;
 }
 
+.dashboard-summary {
+    margin-inline: 0;
+}
+
+.dashboard-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem;
+}
+
+.dashboard-dates select {
+    min-width: 0;
+}
+
+.dashboard-metric {
+    font-size: 1.65rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.dashboard-comparison tbody th {
+    min-width: 9rem;
+}
+
+.dashboard-comparison th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+}
+
+.dashboard-comparison td {
+    white-space: nowrap;
+}
+
 .gain {
     color: var(--gain-color);
 }

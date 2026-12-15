@@ -190,8 +190,99 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     let mut writer = McpClient::start(port, &write).await;
     let mut reader = McpClient::start(port, &read).await;
     let mut other_client = McpClient::start(port, &other_token).await;
+    let flow = |id: &str, account: u64, date: &str, timing: &str, amount: &str| {
+        json!({
+            "source_id": id, "account_id": account.to_string(), "date": date,
+            "snapshot_timing": timing, "currency": "USD", "amount": amount
+        })
+    };
+    let batch = json!({"cash_flows": [
+        flow("start", account, "2024-01-01", "same_day", "25"),
+        flow("deferred", account, "2024-01-01", "next_day", "25.125"),
+        flow("end", account, "2024-01-31", "same_day", "-5"),
+        flow("uncertain", account, "2024-01-31", "unknown", "1")
+    ]});
+    reader
+        .assert_tool_error("record_cash_flows", batch.clone(), "read access only")
+        .await;
+    assert_eq!(
+        writer.tool("record_cash_flows", batch.clone()).await,
+        json!({"inserted": 4, "already_recorded": 0})
+    );
+    assert_eq!(
+        writer.tool("record_cash_flows", batch).await,
+        json!({"inserted": 0, "already_recorded": 4})
+    );
+    writer
+        .assert_tool_error(
+            "record_cash_flows",
+            json!({"cash_flows": [
+                flow("before-conflict", account, "2024-01-25", "same_day", "1"),
+                flow("deferred", account, "2024-01-01", "same_day", "25.125")
+            ]}),
+            "different details",
+        )
+        .await;
+    writer
+        .assert_tool_error(
+            "record_cash_flows",
+            json!({"cash_flows": [
+                flow("foreign", other_account, "2024-01-15", "same_day", "1")
+            ]}),
+            "in this portfolio",
+        )
+        .await;
+    let range = json!({"from": "2024-01-01", "through": "2024-01-31"});
+    let response = reader.tool("list_cash_flows", range.clone()).await;
+    let flows = response["cash_flows"].as_array().unwrap();
+    assert_eq!(flows.len(), 3);
+    assert_eq!(flows[0]["amount"], "-5");
+    assert_eq!(flows[1]["uncertain_boundary"], true);
+    assert_eq!(flows[2]["source_id"], "deferred");
+    assert_eq!(flows[2]["date"], "2024-01-01");
+    assert_eq!(flows[2]["amount"], "25.125");
+    assert_eq!(
+        other_client.tool("list_cash_flows", range).await["cash_flows"],
+        json!([])
+    );
+    let large_batch = (0..500)
+        .map(|row| {
+            flow(
+                &format!("batch-{row:03}-{}", "x".repeat(170)),
+                account,
+                "2099-01-01",
+                "same_day",
+                "1",
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        writer
+            .tool("record_cash_flows", json!({"cash_flows": large_batch}))
+            .await["inserted"],
+        500
+    );
+
     let tools = writer.request("tools/list", json!({})).await;
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 6);
+    for name in [
+        "list_cash_flows",
+        "record_cash_flows",
+        "change_platforms",
+        "replace_snapshot",
+        "delete_snapshot",
+        "get_portfolio_overview",
+        "compare_snapshots",
+        "get_dividend_summary",
+    ] {
+        assert!(
+            tools["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == name),
+            "{name}"
+        );
+    }
     assert_eq!(
         writer.tool("list_platforms", json!({})).await["platforms"][0]["account_id"],
         account.to_string()
@@ -287,6 +378,8 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     )
     .await;
 
+    verify_portfolio_parity(&mut writer, &mut reader, &mut other_client, account).await;
+
     assert!(agent::revoke(&admin, "synthetic-mcp-owner", issued)
         .await
         .unwrap());
@@ -306,6 +399,170 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     other_client.stop().await;
     task.abort();
     std::fs::remove_dir_all(&temp).unwrap();
+}
+
+async fn verify_portfolio_parity(
+    writer: &mut McpClient,
+    reader: &mut McpClient,
+    other: &mut McpClient,
+    account: u64,
+) {
+    let spare = json!({"name": "Synthetic spare", "asset_type": "Saving", "active": true});
+    let add = json!({"change": {"action": "add", "platform": spare}});
+    reader
+        .assert_tool_error("change_platforms", add.clone(), "read access only")
+        .await;
+    assert_eq!(writer.tool("change_platforms", add).await["success"], true);
+    let renamed = json!({"name": "Synthetic unused", "asset_type": "Funds", "active": true});
+    writer
+        .tool(
+            "change_platforms",
+            json!({"change": {
+                "action": "update", "name": "Synthetic spare", "platform": renamed
+            }}),
+        )
+        .await;
+    writer
+        .tool(
+            "change_platforms",
+            json!({"change": {"action": "reset", "defaults": [
+                {"name": "Synthetic account", "asset_type": "Stock", "active": true}
+            ]}}),
+        )
+        .await;
+    let platforms = reader.tool("list_platforms", json!({})).await;
+    assert!(platforms["platforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|platform| platform["name"] == "Synthetic unused" && platform["active"] == false));
+    writer
+        .tool(
+            "change_platforms",
+            json!({"change": {
+                "action": "delete", "name": "Synthetic unused"
+            }}),
+        )
+        .await;
+    writer
+        .assert_tool_error(
+            "change_platforms",
+            json!({"change": {
+                "action": "delete", "name": "Synthetic account"
+            }}),
+            "history",
+        )
+        .await;
+
+    let opening = "2024-02-01";
+    let closing = "2024-03-01";
+    for (date, value, invested, rate) in
+        [(opening, "100", "80", "20"), (closing, "125", "100", "25")]
+    {
+        writer.tool("save_status", json!({
+            "date": date,
+            "valuations": [{"account_id": account.to_string(), "currency": "USD",
+                            "balance": value, "invested_amount": invested}],
+            "exchange_rates": [{"date": date, "from_currency": "USD", "to_currency": "CZK", "rate": rate}]
+        })).await;
+    }
+    writer
+        .tool(
+            "record_cash_flows",
+            json!({"cash_flows": [{
+                "source_id": "comparison-testing", "account_id": account.to_string(),
+                "date": closing, "currency": "USD", "amount": "20"
+            }]}),
+        )
+        .await;
+
+    let range = json!({"from": opening, "through": closing});
+    let comparison = reader.tool("compare_snapshots", range.clone()).await;
+    assert_eq!(comparison["value_change"], "1125");
+    let row = &comparison["platforms"][0];
+    assert_eq!(row["fx_effect"], "500");
+    assert_eq!(row["net_cash_flows"], "500");
+    assert_eq!(row["adjusted_change"], "125");
+    assert_eq!(row["adjusted_change_percent"], "6.25");
+    other
+        .assert_tool_error("compare_snapshots", range, "not found")
+        .await;
+    let overview = reader.tool("get_portfolio_overview", json!({})).await;
+    assert!(overview["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|point| point["date"] == closing && point["value"] == "3125"));
+    assert_eq!(
+        other.tool("get_portfolio_overview", json!({})).await["history"],
+        json!([])
+    );
+    other
+        .tool("change_platforms", json!({"change": {"action": "reset"}}))
+        .await;
+    let defaults = other.tool("list_platforms", json!({})).await;
+    assert_eq!(
+        defaults["platforms"].as_array().unwrap().len(),
+        worthly_server::portfolio::PlatformConfig::defaults().len() + 1
+    );
+    let dividend_date = "2024-01-31";
+    let dividend_snapshot = reader
+        .tool("get_status", json!({"date": dividend_date}))
+        .await;
+    writer.tool("save_status", json!({
+        "date": dividend_date, "expected_revision": dividend_snapshot["revision"],
+        "exchange_rates": [{"date": dividend_date, "from_currency": "USD", "to_currency": "CZK", "rate": "22.93"}]
+    })).await;
+    let summary = reader.tool("get_dividend_summary", json!({})).await;
+    assert_eq!(summary["currency"], "CZK");
+    assert_eq!(summary["periods"][0]["missing_rates"], 0);
+    assert!(summary["periods"][0]["gross"].as_str().is_some());
+
+    let original = reader.tool("get_status", json!({"date": closing})).await;
+    let moved = "2024-03-02";
+    let replacement = json!({
+        "snapshot_id": original["id"], "expected_revision": original["revision"], "date": moved,
+        "valuations": [{"account_id": account.to_string(), "currency": "CZK", "balance": "3000"}],
+        "exchange_rates": []
+    });
+    reader
+        .assert_tool_error("replace_snapshot", replacement.clone(), "read access only")
+        .await;
+    assert_eq!(
+        writer.tool("replace_snapshot", replacement.clone()).await["revision"],
+        "2"
+    );
+    writer
+        .assert_tool_error("replace_snapshot", replacement, "changed")
+        .await;
+    let current = reader.tool("get_status", json!({"date": moved})).await;
+    assert_eq!(current["id"], original["id"]);
+    assert_eq!(current["valuations"][0]["currency"], "CZK");
+    assert_eq!(current["exchange_rates"], json!([]));
+    assert!(reader.tool("get_status", json!({"date": closing})).await["id"].is_null());
+
+    let stale = json!({"snapshot_id": original["id"], "expected_revision": original["revision"]});
+    writer
+        .assert_tool_error("delete_snapshot", stale, "changed")
+        .await;
+    let guard = json!({"snapshot_id": current["id"], "expected_revision": current["revision"]});
+    other
+        .assert_tool_error("delete_snapshot", guard.clone(), "not found")
+        .await;
+    reader
+        .assert_tool_error("delete_snapshot", guard.clone(), "read access only")
+        .await;
+    assert_eq!(writer.tool("delete_snapshot", guard).await["success"], true);
+    assert!(reader.tool("get_status", json!({"date": moved})).await["id"].is_null());
+    let original = reader.tool("get_status", json!({"date": opening})).await;
+    writer
+        .tool(
+            "delete_snapshot",
+            json!({
+                "snapshot_id": original["id"], "expected_revision": original["revision"]
+            }),
+        )
+        .await;
 }
 
 async fn verify_dividend_ledger(

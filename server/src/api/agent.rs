@@ -11,13 +11,18 @@ use rust_decimal::Decimal;
 use sqlx::{MySql, MySqlPool, Transaction};
 use std::collections::HashSet;
 
-use super::{amount, dividends, invalid, parse_date, positive_id, private_response, ApiError};
+use super::{
+    amount, analytics, cash_flows, dividend_summary, dividends, invalid, parse_date, portfolio,
+    positive_id, private_response, ApiError, AppState,
+};
 use crate::{
     agent::{
-        token_digest, DateRange, Dates, Platforms, RateInput, SaveStatus, Saved, SnapshotDate,
-        Status, ValuationInput,
+        token_digest, Completed, DateRange, Dates, PlatformChange, Platforms, RateInput,
+        ReplaceSnapshot, SaveStatus, Saved, SnapshotDate, SnapshotGuard, Status, ValuationInput,
     },
-    dividends::{DividendPage, DividendQuery, RecordDividends, RecordedDividends},
+    analytics::{PortfolioOverview, SnapshotComparison},
+    cash_flows::{CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows},
+    dividends::{DividendPage, DividendQuery, DividendSummary, RecordDividends, RecordedDividends},
     snapshots::{
         self, Currency, ExchangeRate, SnapshotData, SnapshotError, SnapshotVersion, Valuation,
     },
@@ -25,11 +30,26 @@ use crate::{
 
 const DATE_PAGE: usize = 100;
 
-pub(super) fn router(pool: MySqlPool) -> Router {
+pub(super) fn router(state: AppState) -> Router {
     Router::new()
-        .route("/platforms", get(platforms))
+        .route("/platforms", get(platforms).post(change_platforms))
         .route("/snapshot-dates", get(snapshot_dates))
+        .route("/overview", get(get_overview))
+        .route("/comparison", get(compare_snapshots))
         .route("/status", get(get_status).post(save_status))
+        .route(
+            "/snapshots",
+            axum::routing::put(replace_snapshot)
+                .delete(delete_snapshot)
+                .layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route("/dividends/summary", get(get_dividend_summary))
+        .route(
+            "/cash-flows",
+            get(list_cash_flows)
+                .post(record_cash_flows)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
         .route(
             "/dividends",
             get(list_dividends)
@@ -38,7 +58,7 @@ pub(super) fn router(pool: MySqlPool) -> Router {
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn(local_requests))
-        .with_state(pool)
+        .with_state(state)
 }
 
 async fn local_requests(request: Request, next: Next) -> Response {
@@ -76,6 +96,7 @@ async fn authorize(
     let (portfolio_id, can_write): (u64, bool) = sqlx::query_as(
         "SELECT a.portfolio_id, a.can_write FROM agent_credentials a
          JOIN portfolios p ON p.id = a.portfolio_id AND p.owner_user_id = a.user_id
+         JOIN portfolio_memberships m ON m.portfolio_id = p.id AND m.user_id = a.user_id
          WHERE a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > UTC_TIMESTAMP() FOR SHARE",
     )
     .bind(&digest[..])
@@ -92,10 +113,10 @@ async fn authorize(
 }
 
 async fn platforms(
-    State(pool): State<MySqlPool>,
+    State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Platforms>, ApiError> {
-    let (mut tx, portfolio_id) = authorize(&pool, &headers, false).await?;
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
     let platforms = sqlx::query_as(
         "SELECT CAST(id AS CHAR) AS account_id, name, asset_type, active FROM tracked_accounts
          WHERE portfolio_id = ? ORDER BY name",
@@ -107,32 +128,94 @@ async fn platforms(
     Ok(Json(Platforms { platforms }))
 }
 
+async fn change_platforms(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(change): Json<PlatformChange>,
+) -> Result<Json<Completed>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    portfolio::apply_platform_change(&mut tx, portfolio_id, change).await?;
+    tx.commit().await.map_err(write_conflict)?;
+    Ok(Json(Completed { success: true }))
+}
+
 async fn list_dividends(
-    State(pool): State<MySqlPool>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<DividendQuery>,
 ) -> Result<Json<DividendPage>, ApiError> {
-    let (mut tx, portfolio_id) = authorize(&pool, &headers, false).await?;
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
     let page = dividends::list(&mut tx, portfolio_id, query).await?;
     tx.commit().await?;
     Ok(Json(page))
 }
 
+async fn get_dividend_summary(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<DividendSummary>, ApiError> {
+    let (tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
+    Ok(Json(
+        dividend_summary::summarize(&state, tx, portfolio_id).await?,
+    ))
+}
+
+async fn get_overview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<PortfolioOverview>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
+    let result = analytics::overview(&mut tx, portfolio_id).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
+
+async fn compare_snapshots(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(range): Query<CashFlowRange>,
+) -> Result<Json<SnapshotComparison>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
+    let result = analytics::compare(&mut tx, portfolio_id, range).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
+
+async fn list_cash_flows(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(range): Query<CashFlowRange>,
+) -> Result<Json<CashFlowPeriod>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
+    let flows = cash_flows::list(&mut tx, portfolio_id, range).await?;
+    tx.commit().await?;
+    Ok(Json(flows))
+}
+
+async fn record_cash_flows(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<RecordCashFlows>,
+) -> Result<Json<RecordedCashFlows>, ApiError> {
+    let (tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    Ok(Json(cash_flows::record(tx, portfolio_id, request).await?))
+}
+
 async fn record_dividends(
-    State(pool): State<MySqlPool>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<RecordDividends>,
 ) -> Result<Json<RecordedDividends>, ApiError> {
-    let (tx, portfolio_id) = authorize(&pool, &headers, true).await?;
+    let (tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
     Ok(Json(dividends::record(tx, portfolio_id, request).await?))
 }
 
 async fn snapshot_dates(
-    State(pool): State<MySqlPool>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(range): Query<DateRange>,
 ) -> Result<Json<Dates>, ApiError> {
-    let (mut tx, portfolio_id) = authorize(&pool, &headers, false).await?;
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
     let from = range.from.as_deref().map(parse_date).transpose()?;
     let through = range.through.as_deref().map(parse_date).transpose()?;
     let before = range.before.as_deref().map(parse_date).transpose()?;
@@ -169,11 +252,11 @@ async fn snapshot_dates(
 }
 
 async fn get_status(
-    State(pool): State<MySqlPool>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(request): Query<SnapshotDate>,
 ) -> Result<Json<Status>, ApiError> {
-    let (mut tx, portfolio_id) = authorize(&pool, &headers, false).await?;
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
     let date = parse_date(&request.date)?;
     let row: Option<(u64, u64)> = sqlx::query_as(
         "SELECT id, revision FROM snapshots WHERE portfolio_id = ? AND snapshot_date = ? FOR SHARE",
@@ -184,12 +267,14 @@ async fn get_status(
     .await?;
     let mut status = Status {
         date: date.to_string(),
+        id: None,
         revision: None,
         valuations: Vec::new(),
         exchange_rates: Vec::new(),
     };
     if let Some((id, revision)) = row {
         let data = snapshots::read_details(&mut tx, id, date).await?;
+        status.id = Some(id.to_string());
         status.revision = Some(revision.to_string());
         status.valuations = data
             .valuations
@@ -219,11 +304,11 @@ async fn get_status(
 }
 
 async fn save_status(
-    State(pool): State<MySqlPool>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<SaveStatus>,
 ) -> Result<Json<Saved>, ApiError> {
-    let (mut tx, portfolio_id) = authorize(&pool, &headers, true).await?;
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
     let (expected, changes) = parse_changes(request)?;
     let date = changes.date;
 
@@ -280,6 +365,50 @@ async fn save_status(
     Ok(Json(saved))
 }
 
+async fn replace_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ReplaceSnapshot>,
+) -> Result<Json<Saved>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    let version = SnapshotVersion {
+        id: positive_id(&request.snapshot_id)?,
+        revision: positive_id(&request.expected_revision)?,
+    };
+    let data = parse_snapshot(
+        &request.date,
+        request.valuations,
+        request.exchange_rates,
+        true,
+    )?;
+    let version = snapshots::replace_in(&mut tx, portfolio_id, version, &data)
+        .await
+        .map_err(snapshot_conflict)?;
+    tx.commit().await.map_err(write_conflict)?;
+    Ok(Json(Saved {
+        date: data.date.to_string(),
+        revision: version.revision.to_string(),
+        changed: true,
+    }))
+}
+
+async fn delete_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<SnapshotGuard>,
+) -> Result<Json<Completed>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    let version = SnapshotVersion {
+        id: positive_id(&request.snapshot_id)?,
+        revision: positive_id(&request.expected_revision)?,
+    };
+    snapshots::delete_in(&mut tx, portfolio_id, version)
+        .await
+        .map_err(snapshot_conflict)?;
+    tx.commit().await.map_err(write_conflict)?;
+    Ok(Json(Completed { success: true }))
+}
+
 fn parse_changes(request: SaveStatus) -> Result<(Option<u64>, SnapshotData), ApiError> {
     if request.valuations.is_empty() && request.exchange_rates.is_empty() {
         return Err(invalid("Supply at least one valuation or exchange rate."));
@@ -294,10 +423,25 @@ fn parse_changes(request: SaveStatus) -> Result<(Option<u64>, SnapshotData), Api
         .as_deref()
         .map(positive_id)
         .transpose()?;
-    let date = parse_date(&request.date)?;
+    let data = parse_snapshot(
+        &request.date,
+        request.valuations,
+        request.exchange_rates,
+        false,
+    )?;
+    Ok((expected, data))
+}
+
+fn parse_snapshot(
+    date: &str,
+    inputs: Vec<ValuationInput>,
+    rate_inputs: Vec<RateInput>,
+    allow_unknown: bool,
+) -> Result<SnapshotData, ApiError> {
+    let date = parse_date(date)?;
     let mut accounts = HashSet::new();
     let mut valuations = Vec::new();
-    for input in request.valuations {
+    for input in inputs {
         let account_id = positive_id(&input.account_id)?;
         let currency = Currency::try_from(input.currency)?;
         if !accounts.insert((account_id, currency.code())) {
@@ -305,7 +449,7 @@ fn parse_changes(request: SaveStatus) -> Result<(Option<u64>, SnapshotData), Api
         }
         let balance = input.balance.as_deref().map(amount).transpose()?;
         let invested_amount = input.invested_amount.as_deref().map(amount).transpose()?;
-        if balance.is_none() && invested_amount.is_none() {
+        if !allow_unknown && balance.is_none() && invested_amount.is_none() {
             return Err(invalid(
                 "Each valuation must supply a balance or an invested amount.",
             ));
@@ -319,7 +463,7 @@ fn parse_changes(request: SaveStatus) -> Result<(Option<u64>, SnapshotData), Api
     }
     let mut pairs = HashSet::new();
     let mut exchange_rates = Vec::new();
-    for input in request.exchange_rates {
+    for input in rate_inputs {
         let from_currency = Currency::try_from(input.from_currency)?;
         let to_currency = Currency::try_from(input.to_currency)?;
         if !pairs.insert((from_currency.code(), to_currency.code())) {
@@ -338,14 +482,11 @@ fn parse_changes(request: SaveStatus) -> Result<(Option<u64>, SnapshotData), Api
             rate,
         });
     }
-    Ok((
-        expected,
-        SnapshotData {
-            date,
-            valuations,
-            exchange_rates,
-        },
-    ))
+    Ok(SnapshotData {
+        date,
+        valuations,
+        exchange_rates,
+    })
 }
 
 fn merge_changes(mut original: SnapshotData, changes: SnapshotData) -> SnapshotData {

@@ -5,6 +5,8 @@ use yew_router::Routable;
 pub enum Route {
     #[at("/")]
     Home,
+    #[at("/snapshots")]
+    Snapshots,
     #[at("/platforms")]
     Platforms,
     #[at("/dividends")]

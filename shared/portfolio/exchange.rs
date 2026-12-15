@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Currency;
 
-/// Exchange rate between two currencies on a specific date
+/// Exchange rate between two currencies on its effective date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExchangeRate {
     pub date: NaiveDate,

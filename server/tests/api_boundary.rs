@@ -17,7 +17,11 @@ fn unused_database() -> MySqlPool {
 #[tokio::test]
 async fn portfolio_reads_require_a_session_and_are_never_cached() {
     let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
-    for path in ["/api/portfolio", "/api/dividends/summary"] {
+    for path in [
+        "/api/portfolio",
+        "/api/dividends/summary",
+        "/api/cash-flows?from=2024-01-01&through=2024-02-01",
+    ] {
         let response = app
             .clone()
             .oneshot(Request::get(path).body(Body::empty()).unwrap())

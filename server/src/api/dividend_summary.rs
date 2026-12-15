@@ -7,12 +7,13 @@ use axum::{
 };
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
-use serde::Serialize;
+use sqlx::{MySql, Transaction};
 
 use super::{
     dividend_fx::{reference_quote, SavedRates, REPORTING_CURRENCY},
     owner, ApiError, AppState,
 };
+use crate::dividends::{DividendPeriod as Period, DividendPoint as Point, DividendSummary};
 
 const TICKER_LIMIT: usize = 10;
 const MONTH_LABELS: [&str; 12] = [
@@ -102,27 +103,6 @@ impl Totals {
     }
 }
 
-#[derive(Serialize)]
-pub(super) struct DividendSummary {
-    currency: &'static str,
-    periods: Vec<Period>,
-}
-
-#[derive(Serialize)]
-struct Period {
-    year: Option<i32>,
-    gross: Option<String>,
-    missing_rates: usize,
-    timeline: Vec<Point>,
-    tickers: Vec<Point>,
-}
-
-#[derive(Serialize)]
-struct Point {
-    label: String,
-    amount: Option<String>,
-}
-
 impl Point {
     fn new(label: String, amount: Option<Decimal>) -> Self {
         Self {
@@ -137,21 +117,30 @@ pub(super) async fn browser_summary(
     headers: HeaderMap,
 ) -> Result<Json<DividendSummary>, ApiError> {
     let owner = owner(&state, &headers).await?;
-    let mut tx = state.pool.begin().await?;
+    let tx = state.pool.begin().await?;
+    Ok(Json(summarize(&state, tx, owner.portfolio_id).await?))
+}
+
+pub(super) async fn summarize(
+    state: &AppState,
+    mut tx: Transaction<'_, MySql>,
+    portfolio_id: u64,
+) -> Result<DividendSummary, ApiError> {
     let payments: Vec<(String, NaiveDate, String, Decimal)> = sqlx::query_as(
         "SELECT currency, paid_on, ticker, amount FROM dividends WHERE portfolio_id = ?",
     )
-    .bind(owner.portfolio_id)
+    .bind(portfolio_id)
     .fetch_all(&mut *tx)
     .await?;
     if payments.is_empty() {
-        return Ok(Json(DividendSummary {
-            currency: REPORTING_CURRENCY,
+        tx.commit().await?;
+        return Ok(DividendSummary {
+            currency: REPORTING_CURRENCY.into(),
             periods: Vec::new(),
-        }));
+        });
     }
 
-    let saved = SavedRates::load(&mut tx, owner.portfolio_id).await?;
+    let saved = SavedRates::load(&mut tx, portfolio_id).await?;
     tx.commit().await?;
 
     let payments: Vec<_> = payments
@@ -193,10 +182,10 @@ pub(super) async fn browser_summary(
             .rev()
             .map(|(year, totals)| totals.into_period(Some(year))),
     );
-    Ok(Json(DividendSummary {
-        currency: REPORTING_CURRENCY,
+    Ok(DividendSummary {
+        currency: REPORTING_CURRENCY.into(),
         periods,
-    }))
+    })
 }
 
 fn display_amount(amount: Decimal) -> String {

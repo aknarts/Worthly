@@ -61,3 +61,25 @@ pub struct DividendPage {
     pub dividends: Vec<DividendRecord>,
     pub next_before: Option<String>,
 }
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct DividendSummary {
+    pub currency: String,
+    /// First item summarizes all years. The remaining items describe individual years.
+    pub periods: Vec<DividendPeriod>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct DividendPeriod {
+    pub year: Option<i32>,
+    pub gross: Option<String>,
+    pub missing_rates: usize,
+    pub timeline: Vec<DividendPoint>,
+    pub tickers: Vec<DividendPoint>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct DividendPoint {
+    pub label: String,
+    pub amount: Option<String>,
+}

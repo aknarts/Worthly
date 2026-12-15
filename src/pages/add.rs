@@ -35,7 +35,7 @@ pub fn add() -> Html {
             change.emit((
                 SnapshotChange::Add(snapshot),
                 Callback::from(move |result| match result {
-                    Ok(()) => navigator.push(&Route::Home),
+                    Ok(()) => navigator.push(&Route::Snapshots),
                     Err(message) => error.set(Some(message)),
                 }),
             ));
@@ -46,7 +46,7 @@ pub fn add() -> Html {
     let on_cancel = {
         let navigator = navigator.clone();
         Callback::from(move |_| {
-            navigator.push(&Route::Home);
+            navigator.push(&Route::Snapshots);
         })
     };
 

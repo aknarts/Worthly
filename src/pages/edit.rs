@@ -34,10 +34,10 @@ pub fn edit(props: &EditProps) -> Html {
                 <button
                     type="button"
                     class="btn btn-secondary"
-                    onclick={Callback::from(move |_| navigator.push(&Route::Home))}
+                    onclick={Callback::from(move |_| navigator.push(&Route::Snapshots))}
                 >
                     <i class="bi bi-arrow-left me-2"></i>
-                    {"Back to Dashboard"}
+                    {"Back to Snapshots"}
                 </button>
             </div>
         };
@@ -72,7 +72,7 @@ pub fn edit(props: &EditProps) -> Html {
             change.emit((
                 SnapshotChange::Update(snapshot_id.clone(), snapshot),
                 Callback::from(move |result| match result {
-                    Ok(()) => navigator.push(&Route::Home),
+                    Ok(()) => navigator.push(&Route::Snapshots),
                     Err(message) => error.set(Some(message)),
                 }),
             ));
@@ -83,7 +83,7 @@ pub fn edit(props: &EditProps) -> Html {
     let on_cancel = {
         let navigator = navigator.clone();
         Callback::from(move |_| {
-            navigator.push(&Route::Home);
+            navigator.push(&Route::Snapshots);
         })
     };
 

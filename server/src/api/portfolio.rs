@@ -10,17 +10,13 @@ use sqlx::{MySql, MySqlConnection, Transaction};
 use std::collections::HashMap;
 
 use super::{owner, ApiError, AppState, Owner};
-use crate::snapshots::{
-    self, Currency, ExchangeRate, SnapshotData, SnapshotVersion, Snapshots, Valuation,
+use crate::{
+    agent::{PlatformChange, PlatformSettings},
+    portfolio::PlatformConfig,
+    snapshots::{
+        self, Currency, ExchangeRate, SnapshotData, SnapshotVersion, Snapshots, Valuation,
+    },
 };
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Platform {
-    name: String,
-    asset_type: String,
-    active: bool,
-}
 
 #[derive(sqlx::FromRow)]
 struct Account {
@@ -58,7 +54,7 @@ struct VersionedSnapshot {
 
 #[derive(Serialize)]
 pub(super) struct Portfolio {
-    platforms: Vec<Platform>,
+    platforms: Vec<PlatformSettings>,
     snapshots: Vec<VersionedSnapshot>,
 }
 
@@ -119,7 +115,7 @@ async fn load_portfolio(
     }
     let platforms = accounts
         .into_iter()
-        .map(|account| Platform {
+        .map(|account| PlatformSettings {
             name: account.name,
             asset_type: account.asset_type,
             active: account.active,
@@ -252,15 +248,6 @@ pub(super) async fn delete_snapshot(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum PlatformChange {
-    Add { platform: Platform },
-    Update { name: String, platform: Platform },
-    Delete { name: String },
-    Reset { defaults: Vec<Platform> },
-}
-
 pub(super) async fn change_platforms(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -269,13 +256,22 @@ pub(super) async fn change_platforms(
     let owner = owner(&state, &headers).await?;
     let mut tx = state.pool.begin().await?;
     snapshots::require_owner(&mut tx, owner.user_id, owner.portfolio_id).await?;
-    let portfolio_id = owner.portfolio_id;
+    apply_platform_change(&mut tx, owner.portfolio_id, change).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn apply_platform_change(
+    tx: &mut Transaction<'_, MySql>,
+    portfolio_id: u64,
+    change: PlatformChange,
+) -> Result<(), ApiError> {
     match change {
         PlatformChange::Add { platform } => {
             validate_platform(&platform)?;
             sqlx::query("INSERT INTO tracked_accounts (portfolio_id, name, asset_type, active) VALUES (?, ?, ?, ?)")
                 .bind(portfolio_id).bind(platform.name).bind(platform.asset_type).bind(platform.active)
-                .execute(&mut *tx).await.map_err(platform_error)?;
+                .execute(&mut **tx).await.map_err(platform_error)?;
         }
         PlatformChange::Update { name, platform } => {
             validate_platform(&platform)?;
@@ -288,7 +284,7 @@ pub(super) async fn change_platforms(
             .bind(platform.active)
             .bind(portfolio_id)
             .bind(name)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(platform_error)?;
             require_platform(updated.rows_affected())?;
@@ -298,18 +294,28 @@ pub(super) async fn change_platforms(
                 sqlx::query("DELETE FROM tracked_accounts WHERE portfolio_id = ? AND name = ?")
                     .bind(portfolio_id)
                     .bind(name)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(platform_error)?;
             require_platform(deleted.rows_affected())?;
         }
         PlatformChange::Reset { defaults } => {
+            let defaults = defaults.unwrap_or_else(|| {
+                PlatformConfig::defaults()
+                    .into_iter()
+                    .map(|platform| PlatformSettings {
+                        name: platform.name,
+                        asset_type: platform.asset_type.code().into(),
+                        active: platform.active,
+                    })
+                    .collect()
+            });
             for platform in &defaults {
                 validate_platform(platform)?;
             }
             sqlx::query("UPDATE tracked_accounts SET active = FALSE WHERE portfolio_id = ?")
                 .bind(portfolio_id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             for platform in defaults {
                 sqlx::query(
@@ -317,15 +323,14 @@ pub(super) async fn change_platforms(
                      AS incoming ON DUPLICATE KEY UPDATE asset_type = incoming.asset_type, active = incoming.active",
                 )
                 .bind(portfolio_id).bind(platform.name).bind(platform.asset_type).bind(platform.active)
-                .execute(&mut *tx).await.map_err(platform_error)?;
+                .execute(&mut **tx).await.map_err(platform_error)?;
             }
         }
     }
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
-fn validate_platform(platform: &Platform) -> Result<(), ApiError> {
+fn validate_platform(platform: &PlatformSettings) -> Result<(), ApiError> {
     if !crate::owners::valid_username(&platform.name)
         || !matches!(
             platform.asset_type.as_str(),
@@ -355,7 +360,7 @@ fn platform_error(error: sqlx::Error) -> ApiError {
         ),
         Some(db) if db.is_foreign_key_violation() => ApiError::new(
             StatusCode::CONFLICT,
-            "This platform has snapshot or dividend history. Mark it inactive to keep its history.",
+            "This platform has snapshot, dividend, or cash-flow history. Mark it inactive to keep its history.",
         ),
         _ => error.into(),
     }

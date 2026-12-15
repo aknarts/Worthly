@@ -158,25 +158,35 @@ impl Snapshots {
     ) -> Result<(), SnapshotError> {
         let mut tx = self.pool.begin().await?;
         require_owner(&mut tx, user_id, portfolio_id).await?;
-        let revision: u64 = sqlx::query_scalar(
-            "SELECT revision FROM snapshots WHERE portfolio_id = ? AND id = ? FOR UPDATE",
-        )
-        .bind(portfolio_id)
-        .bind(version.id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(SnapshotError::NotFound)?;
-        if revision != version.revision {
-            return Err(SnapshotError::StaleRevision);
-        }
-        sqlx::query("DELETE FROM snapshots WHERE portfolio_id = ? AND id = ?")
-            .bind(portfolio_id)
-            .bind(version.id)
-            .execute(&mut *tx)
-            .await?;
+        delete_in(&mut tx, portfolio_id, version).await?;
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// The caller must authorize access to the portfolio within this transaction.
+pub(crate) async fn delete_in(
+    tx: &mut Transaction<'_, MySql>,
+    portfolio_id: u64,
+    version: SnapshotVersion,
+) -> Result<(), SnapshotError> {
+    let revision: u64 = sqlx::query_scalar(
+        "SELECT revision FROM snapshots WHERE portfolio_id = ? AND id = ? FOR UPDATE",
+    )
+    .bind(portfolio_id)
+    .bind(version.id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(SnapshotError::NotFound)?;
+    if revision != version.revision {
+        return Err(SnapshotError::StaleRevision);
+    }
+    sqlx::query("DELETE FROM snapshots WHERE portfolio_id = ? AND id = ?")
+        .bind(portfolio_id)
+        .bind(version.id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 /// The caller must authorize access to the portfolio within this transaction.

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::currency::Currency;
+use super::Currency;
 
 /// User settings and preferences
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
