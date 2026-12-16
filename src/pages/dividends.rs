@@ -3,6 +3,8 @@ use std::{cell::Cell, rc::Rc};
 use wasm_bindgen_futures::spawn_local;
 use yew::prelude::*;
 
+use super::dividend_import::Trading212ImportForm;
+
 use crate::{
     components::{context::backend_context::BackendContext, Loading},
     services::backend::{self, DividendPage},
@@ -11,37 +13,43 @@ use crate::{
 #[function_component(Dividends)]
 pub fn dividends() -> Html {
     let backend_context = use_context::<BackendContext>();
-    let on_expired = backend_context.map(|context| context.on_expired);
+    let on_expired = backend_context
+        .as_ref()
+        .map(|context| context.on_expired.clone());
     let cursors = use_state(Vec::<String>::new);
     let result = use_state(|| None::<Result<DividendPage, String>>);
+    let refresh = use_state(|| 0u32);
 
     {
         let result = result.clone();
         let cursor = cursors.last().cloned();
-        use_effect_with((cursor, on_expired.clone()), move |(cursor, on_expired)| {
-            let cancelled = Rc::new(Cell::new(false));
-            if let Some(on_expired) = on_expired.clone() {
-                let cursor = cursor.clone();
-                let cancelled = cancelled.clone();
-                spawn_local(async move {
-                    let page = backend::load_dividends(cursor.as_deref()).await;
-                    if cancelled.get() {
-                        return;
-                    }
-                    match page {
-                        Ok(page) => result.set(Some(Ok(page))),
-                        Err(error) if error.signed_out() => on_expired.emit(()),
-                        Err(error) => result.set(Some(Err(error.message))),
-                    }
-                });
-            }
-            move || cancelled.set(true)
-        });
+        use_effect_with(
+            (cursor, on_expired.clone(), *refresh),
+            move |(cursor, on_expired, _)| {
+                let cancelled = Rc::new(Cell::new(false));
+                if let Some(on_expired) = on_expired.clone() {
+                    let cursor = cursor.clone();
+                    let cancelled = cancelled.clone();
+                    spawn_local(async move {
+                        let page = backend::load_dividends(cursor.as_deref()).await;
+                        if cancelled.get() {
+                            return;
+                        }
+                        match page {
+                            Ok(page) => result.set(Some(Ok(page))),
+                            Err(error) if error.signed_out() => on_expired.emit(()),
+                            Err(error) => result.set(Some(Err(error.message))),
+                        }
+                    });
+                }
+                move || cancelled.set(true)
+            },
+        );
     }
 
     let content = match (&on_expired, result.as_ref()) {
         (None, _) => {
-            html! { <p>{"Sign in to view the dividend payments recorded through MCP."}</p> }
+            html! { <p>{"Sign in to view and import dividends."}</p> }
         }
         (_, None) => html! { <Loading /> },
         (_, Some(Err(message))) => {
@@ -120,12 +128,21 @@ pub fn dividends() -> Html {
             }
         }
     };
+    let on_imported = Callback::from(move |()| {
+        cursors.set(Vec::new());
+        result.set(None);
+        refresh.set(refresh.wrapping_add(1));
+    });
     html! {
         <div class="container py-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h1 class="mb-0">{"Dividends"}</h1>
                 <a class="btn btn-outline-secondary" href="/#dividend-charts">{"Dividend charts"}</a>
             </div>
+            if let Some(context) = backend_context {
+                <Trading212ImportForm platforms={context.portfolio.platforms.into_iter().map(|platform| platform.name).collect::<Vec<_>>()}
+                    on_expired={context.on_expired} {on_imported} />
+            }
             {content}
         </div>
     }

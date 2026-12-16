@@ -122,6 +122,7 @@ impl ReferenceCache {
 async fn fetch_history() -> Option<ReferenceRates> {
     const MAX_BYTES: usize = 24 * 1024 * 1024;
     let client = reqwest::Client::builder()
+        .use_rustls_tls()
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()

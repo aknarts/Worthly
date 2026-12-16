@@ -34,6 +34,8 @@ The backend crate lives in `server/`. See the [database setup and migration guid
 
 Use the [local MCP server](server/README.md#local-mcp-access) to read and update snapshots and record dividend payments from Codex or another desktop MCP client. Open **Dividends** after signing in to see payment dates, tickers, platforms, amounts, and withholding in their original currencies. The charts combine gross payments in CZK using historical rates. Worthly uses your saved exchange rates for the payment date when available and fills gaps with ECB reference rates. The charts identify payments with unavailable rates.
 
+Use **Dividends → Import from Trading 212** to enter a broker API key, preview history, and add payments to the ledger. [Trading 212 import guide](server/README.md#import-trading-212-dividends)
+
 ## License
 
 [MIT](LICENSE)

@@ -43,7 +43,9 @@ GRANT SELECT, INSERT ON worthly.portfolios TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.portfolio_memberships TO 'worthly_owner'@'localhost';
 GRANT SELECT, DELETE ON worthly.sessions TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.dividends TO 'worthly_app'@'localhost';
+GRANT SELECT, INSERT ON worthly.dividend_source_links TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT ON worthly.cash_flows TO 'worthly_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON worthly.trading212_connections TO 'worthly_app'@'localhost';
 GRANT SELECT ON worthly.agent_credentials TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON worthly.agent_credentials TO 'worthly_owner'@'localhost';
 ```
@@ -115,6 +117,24 @@ The loopback agent API records up to 500 cash flows per transaction with `POST /
 `GET /agent/cash-flows?from=YYYY-MM-DD&through=YYYY-MM-DD` lists activity effective after the opening snapshot and through the closing snapshot. The optional `snapshot_timing` field defaults to `same_day`. Use `next_day` if a same-day snapshot excluded the transaction. Use `unknown` when its inclusion in a same-day snapshot is unclear. The original transaction date is preserved in each case.
 
 Dividend charts use each payment date to report gross totals in CZK. The backend first checks the portfolio's saved rates for that date. It caches the public ECB reference history for other conversions and uses the latest common observation on or before the payment date, up to seven days earlier. The ECB download uses a fixed public URL. Chart totals flag payments whose rate is unavailable.
+
+## Import Trading 212 dividends
+
+Sign in and open **Dividends → Import from Trading 212**. Select the destination platform and enter an API key with dividend history access. Add the API secret if Trading 212 issued one. For a demo account, select **Demo account** and use a separate Worthly platform.
+
+Select **Preview dividends** to start a fetch. Worthly shows pages read and waits for the broker's rate limit to reset when necessary. You can reopen **Dividends** in the same session to check progress. The optional dates are inclusive. Worthly matches existing payments for the same platform using payment date, ticker, and gross amount in the same currency. It can compare two-decimal ODS amounts to appropriately rounded broker amounts. Each saved row can match one Trading 212 payment.
+
+For possible duplicates, choose a saved payment to match or explicitly import the broker payment separately. Worthly skips unresolved rows and remembers confirmed matches without changing the saved payment or its withholding. Select **Import payments** or **Save matches** to commit the reviewed changes in one transaction. New payments appear in the dividend ledger and charts.
+
+Select **Remember this connection** to save the credentials for the selected platform and environment. Use **Refetch dividends** for subsequent previews and **Forget connection** to remove the saved credentials. A refetch starts only when requested. The browser clears the credential fields after submitting them and never receives saved credential values from the backend.
+
+For saved connections, generate a random 32-byte encryption key on the server and keep the resulting private file separate from MySQL backups. Use a new path when generating it, then set `WORTHLY_TRADING212_KEY_FILE` for the backend and restart the service. Back up the key separately to recover saved connections after a server move.
+
+```sh
+(umask 077; set -C; openssl rand -hex 32 > /private/path/worthly-trading212.key)
+```
+
+The Worthly backend calls the [Trading 212 paid dividends endpoint](https://docs.trading212.com/api/historical-events/dividends). A completed preview is available in your browser session for ten minutes. Worthly calculates gross from the per-share amount and quantity in the instrument currency, retains the broker's payment date, and leaves withholding unknown. Broker references make repeated imports safe.
 
 ## Upgrade and recover
 

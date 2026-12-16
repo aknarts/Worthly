@@ -46,7 +46,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|_| "could not connect with the runtime database credentials")?;
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    let app = api::router(api::AppState::new(pool, HeaderValue::from_str(&origin)?)?);
+    let mut state = api::AppState::new(pool, HeaderValue::from_str(&origin)?)?;
+    if let Some(path) = std::env::var_os("WORTHLY_TRADING212_KEY_FILE") {
+        state = state.with_trading212_key_file(Path::new(&path))?;
+    }
+    let app = api::router(state);
     println!("Worthly API listening on {}", listener.local_addr()?);
     axum::serve(listener, app).await?;
     Ok(())

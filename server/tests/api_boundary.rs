@@ -81,3 +81,35 @@ async fn agent_api_rejects_browser_origins_and_requests_without_a_bearer_credent
         .unwrap();
     assert_eq!(browser.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn trading212_requests_require_same_origin_and_session() {
+    let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
+    for (action, body) in [
+        (
+            "preview",
+            r#"{"platform":"Trading 212","api_key":"synthetic","demo":false}"#,
+        ),
+        ("apply", r#"{"preview_id":"synthetic"}"#),
+    ] {
+        for (origin, status) in [
+            ("http://127.0.0.1:8090", StatusCode::FORBIDDEN),
+            (ORIGIN, StatusCode::UNAUTHORIZED),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::post(format!("/api/dividends/import/trading212/{action}"))
+                        .header(header::ORIGIN, origin)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header("X-Worthly-Request", "1")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+}

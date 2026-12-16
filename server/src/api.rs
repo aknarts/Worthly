@@ -2,6 +2,7 @@ mod agent;
 mod analytics;
 mod cash_flows;
 mod dividend_fx;
+mod dividend_import;
 mod dividend_summary;
 mod dividends;
 mod portfolio;
@@ -41,6 +42,7 @@ pub struct AppState {
     login_window: Arc<Mutex<(Instant, u32)>>,
     password_workers: Arc<Semaphore>,
     dividend_reference_rates: dividend_fx::ReferenceCache,
+    dividend_imports: dividend_import::Imports,
 }
 
 impl AppState {
@@ -54,7 +56,16 @@ impl AppState {
             login_window: Arc::new(Mutex::new((Instant::now(), 0))),
             password_workers: Arc::new(Semaphore::new(2)),
             dividend_reference_rates: dividend_fx::ReferenceCache::default(),
+            dividend_imports: dividend_import::Imports::default(),
         })
+    }
+
+    pub fn with_trading212_key_file(
+        mut self,
+        path: &std::path::Path,
+    ) -> Result<Self, &'static str> {
+        self.dividend_imports.load_key(path)?;
+        Ok(self)
     }
 
     fn allow_login(&self) -> Result<(), ApiError> {
@@ -84,6 +95,22 @@ pub fn router(state: AppState) -> Router {
                 .route("/cash-flows", get(cash_flows::browser_list))
                 .route("/dividends", get(dividends::browser_list))
                 .route("/dividends/summary", get(dividend_summary::browser_summary))
+                .route(
+                    "/dividends/import/trading212/preview",
+                    get(dividend_import::preview_status)
+                        .post(dividend_import::preview)
+                        .layer(DefaultBodyLimit::max(8 * 1024)),
+                )
+                .route(
+                    "/dividends/import/trading212/apply",
+                    post(dividend_import::apply).layer(DefaultBodyLimit::max(1024 * 1024)),
+                )
+                .route(
+                    "/dividends/import/trading212/connections",
+                    get(dividend_import::list_connections)
+                        .delete(dividend_import::forget_connection)
+                        .layer(DefaultBodyLimit::max(1024)),
+                )
                 .route("/platforms", post(portfolio::change_platforms))
                 .route("/snapshots", post(portfolio::create_snapshot))
                 .route(

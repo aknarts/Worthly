@@ -1,5 +1,6 @@
 use gloo::net::http::{Request, RequestBuilder, Response};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::models::{
     CashFlowPeriod, PlatformConfig, PortfolioSnapshot, PortfolioStore, StoredSnapshot,
@@ -34,6 +35,89 @@ pub struct DividendPayment {
     pub currency: String,
     pub tax: Option<String>,
     pub tax_currency: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Trading212Import {
+    pub platform: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_secret: Option<String>,
+    pub save_connection: bool,
+    pub from: Option<String>,
+    pub through: Option<String>,
+    pub demo: bool,
+}
+
+#[derive(Default, Deserialize)]
+pub struct Trading212Connections {
+    pub storage_enabled: bool,
+    pub connections: Vec<Trading212Connection>,
+}
+
+#[derive(Deserialize)]
+pub struct Trading212Connection {
+    pub platform: String,
+    pub demo: bool,
+}
+
+#[derive(Deserialize)]
+pub struct DividendImportPreview {
+    pub preview_id: Option<String>,
+    pub new_payments: usize,
+    pub already_recorded: usize,
+    pub missing_gross: usize,
+    pub conflicts: usize,
+    pub matches: usize,
+    pub sample: Vec<DividendImportPayment>,
+    pub possible_duplicates: Vec<DividendDuplicate>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum DividendFetchStatus {
+    Fetching {
+        platform: String,
+        pages: usize,
+        retry_in_seconds: Option<u64>,
+    },
+    Ready {
+        platform: String,
+        preview: DividendImportPreview,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Deserialize)]
+pub struct DividendImportPayment {
+    pub source_id: String,
+    pub date: String,
+    pub ticker: String,
+    pub amount: String,
+    pub currency: String,
+}
+
+#[derive(Deserialize)]
+pub struct DividendDuplicate {
+    pub payment: DividendImportPayment,
+    pub candidates: Vec<DividendImportPayment>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DividendDuplicateDecision {
+    Match { recorded_source_id: String },
+    KeepSeparate,
+}
+
+#[derive(Deserialize)]
+pub struct DividendImportResult {
+    pub inserted: usize,
+    pub needs_review: usize,
+    pub conflicts: usize,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +252,66 @@ pub async fn load_dividends(before: Option<&str>) -> Result<DividendPage, Backen
     read_json(response).await
 }
 
+pub async fn preview_trading212(
+    input: Trading212Import,
+) -> Result<DividendFetchStatus, BackendError> {
+    let response = post_request_json(
+        Request::post("/api/dividends/import/trading212/preview"),
+        &input,
+    )
+    .await?;
+    read_json(response).await
+}
+
+pub async fn trading212_preview_status() -> Result<Option<DividendFetchStatus>, BackendError> {
+    let response = Request::get("/api/dividends/import/trading212/preview")
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
+pub async fn trading212_connections() -> Result<Trading212Connections, BackendError> {
+    let response = Request::get("/api/dividends/import/trading212/connections")
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
+pub async fn forget_trading212(platform: &str, demo: bool) -> Result<(), BackendError> {
+    #[derive(Serialize)]
+    struct Forget<'a> {
+        platform: &'a str,
+        demo: bool,
+    }
+    send_json(
+        Request::delete("/api/dividends/import/trading212/connections"),
+        &Forget { platform, demo },
+    )
+    .await
+}
+
+pub async fn apply_trading212(
+    preview_id: &str,
+    decisions: &BTreeMap<String, DividendDuplicateDecision>,
+) -> Result<DividendImportResult, BackendError> {
+    #[derive(Serialize)]
+    struct ApplyPreview<'a> {
+        preview_id: &'a str,
+        decisions: &'a BTreeMap<String, DividendDuplicateDecision>,
+    }
+    let response = post_request_json(
+        Request::post("/api/dividends/import/trading212/apply"),
+        &ApplyPreview {
+            preview_id,
+            decisions,
+        },
+    )
+    .await?;
+    read_json(response).await
+}
+
 pub async fn load_cash_flows(from: &str, through: &str) -> Result<CashFlowPeriod, BackendError> {
     let response = Request::get("/api/cash-flows")
         .query([("from", from), ("through", through)])
@@ -234,14 +378,21 @@ pub async fn write(mutation: Mutation) -> Result<(), BackendError> {
 }
 
 async fn send_json(request: RequestBuilder, body: &impl Serialize) -> Result<(), BackendError> {
-    let response = request
+    let response = post_request_json(request, body).await?;
+    check(response).await.map(|_| ())
+}
+
+async fn post_request_json(
+    request: RequestBuilder,
+    body: &impl Serialize,
+) -> Result<Response, BackendError> {
+    request
         .header("X-Worthly-Request", "1")
         .json(body)
         .map_err(|_| BackendError::unavailable())?
         .send()
         .await
-        .map_err(|_| BackendError::unavailable())?;
-    check(response).await.map(|_| ())
+        .map_err(|_| BackendError::unavailable())
 }
 
 async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T, BackendError> {

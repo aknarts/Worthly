@@ -1,5 +1,6 @@
 mod add;
 mod dividend_charts;
+mod dividend_import;
 mod dividends;
 mod edit;
 mod home;

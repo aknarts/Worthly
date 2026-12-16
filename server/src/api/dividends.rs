@@ -129,12 +129,21 @@ pub(super) async fn record(
     portfolio_id: u64,
     request: RecordDividends,
 ) -> Result<RecordedDividends, ApiError> {
-    let count = request.dividends.len();
-    if !(1..=MAX_BATCH_SIZE).contains(&count) {
+    if !(1..=MAX_BATCH_SIZE).contains(&request.dividends.len()) {
         return Err(invalid("Supply between 1 and 100 dividend payments."));
     }
-    let mut payments = request
-        .dividends
+    let result = record_in(&mut tx, portfolio_id, request.dividends).await?;
+    tx.commit().await.map_err(record_error)?;
+    Ok(result)
+}
+
+pub(super) async fn record_in(
+    connection: &mut MySqlConnection,
+    portfolio_id: u64,
+    dividends: Vec<DividendInput>,
+) -> Result<RecordedDividends, ApiError> {
+    let count = dividends.len();
+    let mut payments = dividends
         .into_iter()
         .map(parse_payment)
         .collect::<Result<Vec<_>, _>>()?;
@@ -162,7 +171,7 @@ pub(super) async fn record(
         .bind(&payment.currency)
         .bind(payment.tax)
         .bind(&payment.tax_currency)
-        .execute(&mut *tx)
+        .execute(&mut *connection)
         .await;
         match result {
             Ok(_) => inserted += 1,
@@ -174,7 +183,7 @@ pub(super) async fn record(
                 .bind(portfolio_id)
                 .bind(account_id)
                 .bind(&source_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut *connection)
                 .await
                 .map_err(record_error)?;
                 if saved != payment {
@@ -187,7 +196,6 @@ pub(super) async fn record(
             Err(error) => return Err(record_error(error)),
         }
     }
-    tx.commit().await.map_err(record_error)?;
     Ok(RecordedDividends {
         inserted,
         already_recorded: count - inserted,
@@ -247,7 +255,7 @@ fn invalid_cursor() -> ApiError {
     invalid("Use the next_before cursor returned by the dividend list.")
 }
 
-fn record_error(error: sqlx::Error) -> ApiError {
+pub(super) fn record_error(error: sqlx::Error) -> ApiError {
     match error.as_database_error() {
         Some(db) if db.is_foreign_key_violation() => {
             invalid("Every dividend must belong to a platform in this portfolio.")
