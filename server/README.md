@@ -87,7 +87,9 @@ Configure Codex with the absolute binary path and the token **file path**. Other
 codex mcp add worthly --env WORTHLY_MCP_TOKEN_FILE=/private/path/worthly-codex.token -- /absolute/path/server/target/debug/worthly-mcp
 ```
 
-Set `WORTHLY_MCP_API_PORT` in the MCP client's environment if the backend listens on a port other than `8081` on `127.0.0.1`. The client needs only its portfolio credential. Keep the provisioning and MySQL credentials with the backend operator. Keep the `/agent` API prefix on loopback when configuring a reverse proxy.
+Set `WORTHLY_MCP_API_PORT` in the MCP client's environment if the backend listens on a port other than `8081` on `127.0.0.1`. Keep the provisioning and MySQL credentials with the backend operator.
+
+On another machine, set `WORTHLY_MCP_API_ORIGIN` to the private HTTPS origin that proxies `/agent`. Specify the scheme, hostname and optional port. Restrict the proxy route to authorized clients and keep the API listener on loopback. The portfolio token is still required. For a private certificate authority, set `WORTHLY_MCP_API_CA_FILE` to its PEM certificate to trust that CA for this connection. The HTTPS origin takes precedence over `WORTHLY_MCP_API_PORT`.
 
 | Tool | Purpose |
 | --- | --- |
