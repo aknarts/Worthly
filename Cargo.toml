@@ -1,0 +1,33 @@
+[package]
+name = "worthly"
+version = "0.1.0"
+edition = "2021"
+authors = ["Milan Šťastný <milan@stastnej.ch>"]
+description = "Personal net worth tracking application"
+license = "MIT"
+
+[dependencies]
+yew = { version = "0.21", features = ["csr"] }
+yew-router = "0.18"
+gloo = "0.11"
+web-sys = { version = "0.3", features = ["HtmlInputElement", "HtmlSelectElement", "HtmlCanvasElement", "CanvasRenderingContext2d"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde", "wasmbind", "clock"] }
+rust_decimal = { version = "1.33", features = ["serde-float", "serde-with-str"] }
+quick-xml = "0.38.4"
+reqwest = { version = "0.11", default-features = false, features = ["json"] }
+console_error_panic_hook = "0.1"
+wasm-logger = "0.2"
+log = "0.4"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+[profile.dev]
+opt-level = 0

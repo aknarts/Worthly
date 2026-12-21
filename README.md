@@ -6,11 +6,11 @@ Worthly is a personal net worth tracker built with Rust, Yew, and WebAssembly. I
 - View net worth over time, gains and losses, and how the latest snapshot is distributed across platforms.
 - Track values in CZK, EUR, and USD. Worthly can look up exchange rates for a snapshot date, and you can enter rates manually when a lookup fails.
 
-Snapshots and platform settings are saved in browser local storage. They are specific to the browser profile and the app’s address, including its port. Clearing site data removes them from that browser.
+When signed in, Worthly saves snapshots and platform settings to your MySQL portfolio. Choose **Use browser storage** on the sign-in screen to work with the data stored in your current browser profile and app address. Switching modes leaves existing browser data in place.
 
 ## Run locally
 
-The application source is on the `initial-setup` branch. From a checkout that contains `Cargo.toml` and `Trunk.toml`, install Rust with `rustup`, then run:
+From the application checkout, install Rust with `rustup`, then run:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -18,7 +18,7 @@ cargo install trunk --locked
 trunk serve
 ```
 
-Open <http://127.0.0.1:8080/>. Use **Platforms** to set up the accounts you track and **Add Snapshot** to record their values. The dashboard updates as you add snapshots.
+Open <http://127.0.0.1:8080/>. To sign in, follow the [database and API setup](server/README.md). Trunk forwards API requests to the local backend. Use **Platforms** to set up the accounts you track and **Add Snapshot** to record their values. In server mode, enter historical exchange rates manually when needed. Leave amounts blank when they are unknown. The dashboard marks totals that require missing amounts or rates as unavailable.
 
 If your checkout already has a compiled `dist/` directory, you can preview it without building:
 
@@ -27,6 +27,14 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
 Open the same address and navigate from the dashboard. For a static deployment, serve the build at the site root and route direct requests for app pages such as `/platforms` to `index.html`. The app loads Bootstrap and Chart.js from a CDN.
+
+## MySQL persistence
+
+The backend crate lives in `server/`. See the [database setup and migration guide](server/README.md) for MySQL 8.4 setup, account provisioning, permissions, and recovery.
+
+Use the [local MCP server](server/README.md#local-mcp-access) to read and update snapshots and record dividend payments from Codex or another desktop MCP client. Open **Dividends** after signing in to see payment dates, tickers, platforms, amounts, and withholding in their original currencies. The charts combine gross payments in CZK using historical rates. Worthly uses your saved exchange rates for the payment date when available and fills gaps with ECB reference rates. The charts identify payments with unavailable rates.
+
+Use **Dividends → Import from Trading 212** to enter a broker API key, preview history, and add payments to the ledger. [Trading 212 import guide](server/README.md#import-trading-212-dividends)
 
 ## License
 

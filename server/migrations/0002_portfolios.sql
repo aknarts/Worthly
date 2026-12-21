@@ -1,0 +1,7 @@
+CREATE TABLE portfolios (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    owner_user_id BIGINT UNSIGNED NOT NULL,
+    name VARCHAR(191) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT portfolios_owner FOREIGN KEY (owner_user_id) REFERENCES users (id)
+) ENGINE = InnoDB DEFAULT CHARACTER SET = utf8mb4;
