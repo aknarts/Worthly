@@ -116,6 +116,12 @@
     margin-inline: 0;
 }
 
+.earnings-chart {
+    position: relative;
+    height: clamp(14rem, 34vw, 21rem);
+    overflow: hidden;
+}
+
 .dashboard-dates {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

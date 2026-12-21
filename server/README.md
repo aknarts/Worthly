@@ -45,6 +45,8 @@ GRANT SELECT, DELETE ON worthly.sessions TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.dividends TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT ON worthly.dividend_source_links TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT ON worthly.cash_flows TO 'worthly_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON worthly.earnings TO 'worthly_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON worthly.earnings_settings TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON worthly.trading212_connections TO 'worthly_app'@'localhost';
 GRANT SELECT ON worthly.agent_credentials TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON worthly.agent_credentials TO 'worthly_owner'@'localhost';

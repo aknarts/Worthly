@@ -1,5 +1,6 @@
 mod comparison;
 mod currency;
+pub mod earnings;
 mod exchange;
 mod platform;
 mod snapshot;

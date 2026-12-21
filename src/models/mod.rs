@@ -12,6 +12,7 @@ mod portfolio;
 pub use deposit::Deposit;
 pub use dividend::Dividend;
 pub use income::IncomeRecord;
+pub use portfolio::earnings;
 pub use portfolio::{
     compare_platforms, percent_change, AssetType, CashFlowPeriod, Currency, ExchangeRate,
     PlatformComparison, PlatformConfig, PlatformEntry, PortfolioSnapshot,

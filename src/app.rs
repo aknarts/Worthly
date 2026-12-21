@@ -9,7 +9,7 @@ use crate::components::{
     Navbar, PortfolioProvider, ThemeToggle,
 };
 use crate::hooks::{use_theme, Theme};
-use crate::pages::{Add, Dividends, Edit, Home, NotFound, Platforms, Snapshots};
+use crate::pages::{Add, Dividends, Earnings, Edit, Home, NotFound, Platforms, Snapshots};
 use crate::routes::Route;
 use crate::services::backend::{self, BackendPortfolio};
 
@@ -234,6 +234,7 @@ fn switch(routes: Route, theme: Theme) -> Html {
         Route::Snapshots => html! { <Snapshots /> },
         Route::Platforms => html! { <Platforms /> },
         Route::Dividends => html! { <Dividends /> },
+        Route::Earnings => html! { <Earnings /> },
         Route::Add => html! { <Add /> },
         Route::Edit { id } => html! { <Edit {id} /> },
         Route::NotFound => html! { <NotFound /> },
