@@ -56,23 +56,22 @@ def main_revision():
     return revision
 
 
-def release_url(revision):
-    return f"https://github.com/{REPOSITORY}/releases/download/sodium-{revision}/{ASSET}"
-
-
-def release_digest(revision):
-    try:
-        opener = urllib.request.build_opener(HttpsRedirect())
-        with opener.open(release_url(revision) + ".sha256", timeout=30) as response:
-            checksum = response.read(256).decode("ascii").strip()
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return None
-        raise
-    expected = re.fullmatch(rf"([0-9a-f]{{64}})  {re.escape(ASSET)}", checksum)
-    if expected is None:
-        raise RuntimeError("The published release checksum is invalid.")
-    return expected[1]
+def find_release(revision):
+    opener = urllib.request.build_opener(HttpsRedirect())
+    for prefix in ("build", "sodium"):
+        url = f"https://github.com/{REPOSITORY}/releases/download/{prefix}-{revision}/{ASSET}"
+        try:
+            with opener.open(url + ".sha256", timeout=30) as response:
+                checksum = response.read(256).decode("ascii").strip()
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                continue
+            raise
+        expected = re.fullmatch(rf"([0-9a-f]{{64}})  {re.escape(ASSET)}", checksum)
+        if expected is None:
+            raise RuntimeError("The published release checksum is invalid.")
+        return url, expected[1]
+    return None
 
 
 def advances_deployed_revision(deployed, revision):
@@ -86,9 +85,9 @@ def advances_deployed_revision(deployed, revision):
     return True
 
 
-def download_release(expected_digest, revision, staging):
+def download_release(url, expected_digest, revision, staging):
     archive = staging / ASSET
-    with urllib.request.build_opener(HttpsRedirect()).open(release_url(revision), timeout=60) as result:
+    with urllib.request.build_opener(HttpsRedirect()).open(url, timeout=60) as result:
         with archive.open("wb") as file:
             shutil.copyfileobj(result, file)
     with archive.open("rb") as file:
@@ -225,10 +224,11 @@ def deploy(check):
     if revision == previous["revision"]:
         print(f"Worthly is already at GitHub main {revision[:12]}.")
         return
-    digest = release_digest(revision)
-    if digest is None:
+    release_asset = find_release(revision)
+    if release_asset is None:
         print(f"Waiting for a successful release for GitHub main {revision[:12]}.")
         return
+    url, digest = release_asset
     if not advances_deployed_revision(previous["revision"], revision):
         print("GitHub main moved during preparation. Waiting for the newer release.")
         return
@@ -237,7 +237,7 @@ def deploy(check):
         return
     with tempfile.TemporaryDirectory(dir=RELEASES, prefix=".staging-") as directory:
         staging = Path(directory)
-        manifest = download_release(digest, revision, staging)
+        manifest = download_release(url, digest, revision, staging)
         image = f"worthly-api:{revision}"
         subprocess.run(["docker", "image", "load", "--input", staging / "image.tar"], check=True)
         label = subprocess.check_output(

@@ -1,6 +1,6 @@
 # Deploy Worthly on sodium
 
-The GitHub workflow tests and builds the browser assets and app image. After a successful build on `main`, it publishes `worthly-release.tar.gz` and its checksum in a public prerelease tagged `sodium-<revision>`. The timer on sodium checks every five minutes and downloads the published release for the current `main` revision without GitHub credentials. It verifies the published checksum and checks the revision in the release manifest and app image. A failed or pending build leaves the current release serving.
+The GitHub workflow tests and builds the browser assets and app image. After a successful build on `main`, it publishes `worthly-release.tar.gz` and its checksum under the public prerelease tag `build-<revision>`. The timer on sodium checks every five minutes and downloads the published release for the current `main` revision without GitHub credentials. The updater also recognizes the legacy `sodium-<revision>` tag format. It verifies the published checksum and checks the revision in the release manifest and app image. A failed or pending build leaves the current release serving.
 
 The deployment operates on the Compose stack at `/opt/stacks/worthly`. MySQL, certificates and secrets live under `/mnt/ssd/worthly`. The deployment writes a Compose override that selects the new API image and frontend directory. It preserves the existing Caddy and networking configuration.
 

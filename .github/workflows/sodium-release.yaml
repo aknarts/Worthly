@@ -1,4 +1,4 @@
-name: Sodium release
+name: Worthly builds
 
 on:
   pull_request:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
-          name: worthly-sodium-${{ github.sha }}
+          name: worthly-build-${{ github.sha }}
           path: ${{ runner.temp }}/worthly-release.tar.gz
           compression-level: 0
           retention-days: 7
@@ -58,13 +58,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: worthly-sodium-${{ github.sha }}
+          name: worthly-build-${{ github.sha }}
       - name: Publish the commit's release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="sodium-$GITHUB_SHA"
+          tag="build-$GITHUB_SHA"
           if gh release view "$tag" --json isDraft,assets \
             --jq '([.assets[] | select(.name == "worthly-release.tar.gz" or .name == "worthly-release.tar.gz.sha256")] | length == 2) and (.isDraft | not)' | grep -qx true; then
             exit 0
@@ -72,4 +72,5 @@ jobs:
           sha256sum worthly-release.tar.gz > worthly-release.tar.gz.sha256
           gh release create "$tag" worthly-release.tar.gz worthly-release.tar.gz.sha256 \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Sodium build ${GITHUB_SHA:0:12}" --notes "Automated build from $GITHUB_SHA."
+            --title "Worthly development build ${GITHUB_SHA:0:12}" \
+            --notes "Automated build of the Worthly web frontend and server image from commit $GITHUB_SHA."
