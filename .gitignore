@@ -6,8 +6,6 @@ portfolio-data.json
 
 # Rust
 target/
-Cargo.lock
-!/server/Cargo.lock
 **/*.rs.bk
 *.pdb
 

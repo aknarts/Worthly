@@ -1,0 +1,12 @@
+[Unit]
+Description=Pull and deploy a verified Worthly release from GitHub
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=/etc/worthly/deploy.env
+ExecStart=/usr/local/libexec/worthly-deploy
+TimeoutStartSec=10min
