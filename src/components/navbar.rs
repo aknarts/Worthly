@@ -67,6 +67,11 @@ pub fn navbar(props: &NavbarProps) -> Html {
                         </li>
                         if props.backend_mode {
                             <li class="nav-item">
+                                <Link<Route> to={Route::Earnings} classes="nav-link">
+                                    {"Earnings"}
+                                </Link<Route>>
+                            </li>
+                            <li class="nav-item">
                                 <Link<Route> to={Route::Dividends} classes="nav-link">
                                     {"Dividends"}
                                 </Link<Route>>

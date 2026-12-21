@@ -36,6 +36,10 @@ Use the [local MCP server](server/README.md#local-mcp-access) to read and update
 
 Use **Dividends → Import from Trading 212** to enter a broker API key, preview history, and add payments to the ledger. [Trading 212 import guide](server/README.md#import-trading-212-dividends)
 
+Open **Earnings** after signing in to add or edit a payroll month in its original currency. Use zero for known zero amounts and leave unknown amounts blank. Switch between the latest 12 calendar months and a calendar year to see monthly history, contribution averages, and savings rates with and without mortgage principal. The savings rates use net pay and include net ESPP, employee and employer pensions, and other investments.
+
+Enter annual weekdays, weekday holidays, and planned days off in **Contractor assumptions** to compare pre-tax employment compensation per billable day. The estimate annualizes the selected months with gross pay, includes entered employer benefits, and marks missing benefit coverage. An ESPP discount can estimate the benefit when the amount spent on shares is available. The **Dashboard** shows the **Monthly pay** chart and earnings summary with currency and period filters.
+
 ## License
 
 [MIT](LICENSE)

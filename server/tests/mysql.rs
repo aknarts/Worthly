@@ -1,7 +1,12 @@
-use axum::http::HeaderValue;
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, HeaderValue, Method, Request, StatusCode},
+    Router,
+};
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use sqlx::migrate::MigrateError;
 use sqlx::mysql::MySqlConnectOptions;
 use sqlx::{Connection, MySql, MySqlConnection, MySqlPool, Transaction};
@@ -10,6 +15,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout, Command},
 };
+use tower::ServiceExt;
 use worthly_server::snapshots::{
     Currency, ExchangeRate, SnapshotData, SnapshotError, Snapshots, Valuation,
 };
@@ -852,6 +858,145 @@ async fn snapshots_are_exact_atomic_and_owner_scoped() {
     ] {
         assert!(sqlx::raw_sql(sql).execute(&app).await.is_err(), "{sql}");
     }
+    exercise_earnings(&admin, app, owner, other).await;
+}
+
+async fn earnings_request(
+    app: &Router,
+    cookie: &str,
+    method: Method,
+    path: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::COOKIE, cookie)
+                .header(header::ORIGIN, "http://127.0.0.1:8080")
+                .header("X-Worthly-Request", "1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn exercise_earnings(admin: &MySqlPool, app: MySqlPool, owner: u64, other: u64) {
+    let mut cookies = Vec::new();
+    for (user, token) in [(owner, [12; 32]), (other, [13; 32])] {
+        sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL 1 HOUR)")
+            .bind(&Sha256::digest(token)[..])
+            .bind(user)
+            .execute(admin).await.unwrap();
+        cookies.push(format!("__Host-worthly-session={}", hex::encode(token)));
+    }
+    let [owner, other] = cookies.as_slice() else {
+        unreachable!()
+    };
+    let app = api::router(
+        api::AppState::new(app, HeaderValue::from_static("http://127.0.0.1:8080")).unwrap(),
+    );
+    let entry = json!({
+        "period": "2025-01-01", "currency": "CZK", "paid_on": "2025-02-15",
+        "amounts": {"gross_pay": "1000.000000000000000000001", "net_pay": "800.00",
+            "espp_deduction": "0", "espp_refund": "20.25", "mortgage_principal": "45.50"},
+        "principal_estimated": true
+    });
+    let path = "/api/earnings";
+    let (status, created) = earnings_request(&app, owner, Method::POST, path, entry.clone()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["revision"], "1");
+    assert_eq!(
+        earnings_request(&app, owner, Method::POST, path, entry.clone())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let mut invalid = entry.clone();
+    invalid["period"] = json!("2025-01-02");
+    assert_eq!(
+        earnings_request(&app, owner, Method::POST, path, invalid)
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let mut inexact = entry.clone();
+    inexact["amounts"]["net_pay"] = json!(800.01);
+    assert_eq!(
+        earnings_request(&app, owner, Method::POST, path, inexact)
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let target = format!("{path}/{}", created["id"].as_str().unwrap());
+    let mut changed = entry;
+    changed["amounts"]["net_pay"] = json!("810.00");
+    let replacement = json!({"revision": "1", "entry": changed});
+    assert_eq!(
+        earnings_request(&app, other, Method::PUT, &target, replacement.clone())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, edited) =
+        earnings_request(&app, owner, Method::PUT, &target, replacement.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(edited["revision"], "2");
+    assert_eq!(
+        earnings_request(&app, owner, Method::PUT, &target, replacement)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+
+    let settings = json!({"assumptions": {"weekdays": 260, "holidays": 10, "time_off": 25, "espp_discount_percent": "15"}});
+    assert_eq!(
+        earnings_request(
+            &app,
+            owner,
+            Method::PUT,
+            "/api/earnings/settings",
+            settings.clone()
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        earnings_request(&app, owner, Method::PUT, "/api/earnings/settings", settings)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, reloaded) = earnings_request(&app, owner, Method::GET, path, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reloaded["records"], json!([edited]));
+    assert_eq!(
+        reloaded["records"][0]["entry"]["amounts"]["gross_pay"],
+        "1000.000000000000000000001"
+    );
+    assert_eq!(
+        reloaded["records"][0]["entry"]["amounts"]["bank_transfer"],
+        Value::Null
+    );
+    assert_eq!(
+        reloaded["contractor"]["assumptions"]["espp_discount_percent"],
+        "15"
+    );
+    let (_, isolated) = earnings_request(&app, other, Method::GET, path, Value::Null).await;
+    assert_eq!(isolated, json!({"records": [], "contractor": null}));
 }
 
 #[tokio::test]

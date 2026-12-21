@@ -11,6 +11,8 @@ pub enum Route {
     Platforms,
     #[at("/dividends")]
     Dividends,
+    #[at("/earnings")]
+    Earnings,
     #[at("/add")]
     Add,
     #[at("/edit/:id")]

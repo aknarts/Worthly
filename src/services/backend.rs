@@ -3,6 +3,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::models::{
+    earnings::{
+        ContractorAssumptions, ContractorSettings, EarningsData, EarningsEntry, EarningsRecord,
+    },
     CashFlowPeriod, PlatformConfig, PortfolioSnapshot, PortfolioStore, StoredSnapshot,
 };
 
@@ -341,6 +344,58 @@ pub async fn load_dividend_summary() -> Result<DividendSummary, BackendError> {
         .send()
         .await
         .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
+pub async fn load_earnings() -> Result<EarningsData, BackendError> {
+    let response = Request::get("/api/earnings")
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
+pub async fn save_earnings(
+    entry: &EarningsEntry,
+    previous: Option<&EarningsRecord>,
+) -> Result<EarningsRecord, BackendError> {
+    #[derive(Serialize)]
+    struct Replacement<'a> {
+        revision: &'a str,
+        entry: &'a EarningsEntry,
+    }
+    let response = if let Some(previous) = previous {
+        post_request_json(
+            Request::put(&format!("/api/earnings/{}", previous.id)),
+            &Replacement {
+                revision: &previous.revision,
+                entry,
+            },
+        )
+        .await?
+    } else {
+        post_request_json(Request::post("/api/earnings"), entry).await?
+    };
+    read_json(response).await
+}
+
+pub async fn save_contractor_settings(
+    assumptions: &ContractorAssumptions,
+    revision: Option<&str>,
+) -> Result<ContractorSettings, BackendError> {
+    #[derive(Serialize)]
+    struct Update<'a> {
+        revision: Option<&'a str>,
+        assumptions: &'a ContractorAssumptions,
+    }
+    let response = post_request_json(
+        Request::put("/api/earnings/settings"),
+        &Update {
+            revision,
+            assumptions,
+        },
+    )
+    .await?;
     read_json(response).await
 }
 

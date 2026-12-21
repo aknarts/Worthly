@@ -20,6 +20,7 @@ async fn portfolio_reads_require_a_session_and_are_never_cached() {
     for path in [
         "/api/portfolio",
         "/api/dividends/summary",
+        "/api/earnings",
         "/api/cash-flows?from=2024-01-01&through=2024-02-01",
     ] {
         let response = app
@@ -100,6 +101,48 @@ async fn trading212_requests_require_same_origin_and_session() {
                 .clone()
                 .oneshot(
                     Request::post(format!("/api/dividends/import/trading212/{action}"))
+                        .header(header::ORIGIN, origin)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header("X-Worthly-Request", "1")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+}
+
+#[tokio::test]
+async fn earnings_writes_require_same_origin_and_session() {
+    let app = router(AppState::new(unused_database(), HeaderValue::from_static(ORIGIN)).unwrap());
+    for (request, body) in [
+        (
+            Request::post("/api/earnings"),
+            r#"{"period":"2025-01-01","currency":"CZK","amounts":{"gross_pay":"100"}}"#,
+        ),
+        (
+            Request::put("/api/earnings/1"),
+            r#"{"revision":"1","entry":{"period":"2025-01-01","currency":"CZK","amounts":{"gross_pay":"100"}}}"#,
+        ),
+        (
+            Request::put("/api/earnings/settings"),
+            r#"{"assumptions":{"weekdays":260,"holidays":10,"time_off":25}}"#,
+        ),
+    ] {
+        let (parts, _) = request.body(()).unwrap().into_parts();
+        for (origin, status) in [
+            ("http://127.0.0.1:8090", StatusCode::FORBIDDEN),
+            (ORIGIN, StatusCode::UNAUTHORIZED),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(parts.method.clone())
+                        .uri(parts.uri.clone())
                         .header(header::ORIGIN, origin)
                         .header(header::CONTENT_TYPE, "application/json")
                         .header("X-Worthly-Request", "1")

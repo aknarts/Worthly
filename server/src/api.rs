@@ -5,6 +5,7 @@ mod dividend_fx;
 mod dividend_import;
 mod dividend_summary;
 mod dividends;
+mod earnings;
 mod portfolio;
 
 use axum::{
@@ -93,6 +94,9 @@ pub fn router(state: AppState) -> Router {
                 .route("/session", get(session).post(login).delete(logout))
                 .route("/portfolio", get(portfolio::load))
                 .route("/cash-flows", get(cash_flows::browser_list))
+                .route("/earnings", get(earnings::list).post(earnings::create))
+                .route("/earnings/settings", put(earnings::save_settings))
+                .route("/earnings/{id}", put(earnings::replace))
                 .route("/dividends", get(dividends::browser_list))
                 .route("/dividends/summary", get(dividend_summary::browser_summary))
                 .route(

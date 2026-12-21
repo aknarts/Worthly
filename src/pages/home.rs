@@ -21,6 +21,7 @@ use crate::{
 };
 
 use super::dividend_charts::DividendCharts;
+use super::earnings::DashboardEarnings;
 
 #[derive(Properties, PartialEq)]
 pub struct HomeProps {
@@ -90,6 +91,7 @@ pub fn home(props: &HomeProps) -> Html {
                 <p class="text-body-secondary">{"Save a snapshot to see your portfolio value and history."}</p>
             }
             if let Some(on_expired) = on_expired {
+                <DashboardEarnings on_expired={on_expired.clone()} theme={props.theme} />
                 <section id="dividend-charts" ref={dividends_anchor} aria-label="Dividend charts">
                     <div class="d-flex justify-content-end mb-2">
                         <Link<Route> to={Route::Dividends} classes="btn btn-sm btn-outline-secondary">
