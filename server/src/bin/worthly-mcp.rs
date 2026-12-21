@@ -1,6 +1,6 @@
 use reqwest::{
     header::{HeaderMap, HeaderValue, AUTHORIZATION},
-    Client, RequestBuilder,
+    Certificate, Client, RequestBuilder, Url,
 };
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -322,26 +322,88 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::var_os(TOKEN_FILE_ENV)
         .ok_or("set WORTHLY_MCP_TOKEN_FILE to the path of a local agent credential")?;
     let token = agent::read_token(Path::new(&path))?;
-    let port: u16 = std::env::var("WORTHLY_MCP_API_PORT")
-        .unwrap_or_else(|_| "8081".into())
-        .parse()?;
-    if port == 0 {
-        return Err("WORTHLY_MCP_API_PORT must be a nonzero port".into());
-    }
     let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))?;
     authorization.set_sensitive(true);
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, authorization);
+    let mut client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(10))
+        .default_headers(headers);
+    let base = match std::env::var("WORTHLY_MCP_API_ORIGIN") {
+        Ok(origin) => {
+            let base = https_agent_base(&origin)?;
+            client = client.https_only(true).use_rustls_tls();
+            if let Some(path) = std::env::var_os("WORTHLY_MCP_API_CA_FILE") {
+                let certificate = Certificate::from_pem(&std::fs::read(path)?)?;
+                client = client
+                    .tls_built_in_root_certs(false)
+                    .add_root_certificate(certificate);
+            }
+            base
+        }
+        Err(std::env::VarError::NotPresent) => {
+            let port: u16 = std::env::var("WORTHLY_MCP_API_PORT")
+                .unwrap_or_else(|_| "8081".into())
+                .parse()?;
+            if port == 0 {
+                return Err("WORTHLY_MCP_API_PORT must be a nonzero port".into());
+            }
+            format!("http://127.0.0.1:{port}/agent")
+        }
+        Err(error) => return Err(error.into()),
+    };
     let server = WorthlyMcp {
-        client: Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .default_headers(headers)
-            .build()?,
-        base: format!("http://127.0.0.1:{port}/agent"),
+        client: client.build()?,
+        base,
         tool_router: WorthlyMcp::tool_router(),
     };
     server.serve(stdio()).await?.waiting().await?;
     Ok(())
+}
+
+fn https_agent_base(origin: &str) -> Result<String, &'static str> {
+    const ERROR: &str = "WORTHLY_MCP_API_ORIGIN must be an HTTPS origin without credentials, a path, a query, or a fragment";
+    let mut url = Url::parse(origin).map_err(|_| ERROR)?;
+    if url.scheme() != "https"
+        || !url.has_host()
+        || url.port() == Some(0)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(ERROR);
+    }
+    url.set_path("/agent");
+    Ok(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::https_agent_base;
+
+    #[test]
+    fn https_origins_route_to_the_agent_api() {
+        assert_eq!(
+            https_agent_base("https://worthly.example:8444/"),
+            Ok("https://worthly.example:8444/agent".into())
+        );
+    }
+
+    #[test]
+    fn remote_origins_reject_cleartext_and_url_components() {
+        for origin in [
+            "http://worthly.example",
+            "https://worthly.example:0",
+            "https://name:password@worthly.example",
+            "https://worthly.example/agent",
+            "https://worthly.example?query=value",
+            "https://worthly.example#fragment",
+        ] {
+            assert!(https_agent_base(origin).is_err(), "{origin}");
+        }
+    }
 }
