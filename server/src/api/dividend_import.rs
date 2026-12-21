@@ -5,10 +5,11 @@ mod tests;
 mod trading212;
 
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -209,7 +210,7 @@ pub(super) struct Connections {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ForgetRequest {
+pub(super) struct ConnectionSelection {
     platform: String,
     demo: bool,
 }
@@ -234,13 +235,44 @@ pub(super) async fn list_connections(
 pub(super) async fn forget_connection(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<ForgetRequest>,
+    Json(request): Json<ConnectionSelection>,
 ) -> Result<StatusCode, ApiError> {
     let owner = owner(&state, &headers).await?;
     state.dividend_imports.connection_key()?;
     let account_id = account_id(&state, owner.portfolio_id, &request.platform).await?;
     connections::forget(&state.pool, owner.portfolio_id, account_id, request.demo).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn latest_recorded(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(selection): Query<ConnectionSelection>,
+) -> Result<Json<Option<NaiveDate>>, ApiError> {
+    let owner = owner(&state, &headers).await?;
+    let account_id = account_id(&state, owner.portfolio_id, &selection.platform).await?;
+    let prefix = trading212::Environment::from_demo(selection.demo).source_prefix();
+    let pattern = format!("{prefix}%");
+    let latest = sqlx::query_scalar(
+        "SELECT MAX(paid_on) FROM (
+            SELECT paid_on FROM dividends
+            WHERE portfolio_id = ? AND account_id = ? AND source_id LIKE ?
+            UNION ALL
+            SELECT d.paid_on FROM dividend_source_links l
+            JOIN dividends d ON d.portfolio_id = l.portfolio_id AND d.account_id = l.account_id
+                AND d.source_id = l.recorded_source_id
+            WHERE l.portfolio_id = ? AND l.account_id = ? AND l.source_id LIKE ?
+        ) AS recorded",
+    )
+    .bind(owner.portfolio_id)
+    .bind(account_id)
+    .bind(&pattern)
+    .bind(owner.portfolio_id)
+    .bind(account_id)
+    .bind(&pattern)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(latest))
 }
 
 async fn account_id(state: &AppState, portfolio_id: u64, platform: &str) -> Result<u64, ApiError> {
@@ -313,11 +345,7 @@ pub(super) async fn preview(
                 )
             })?
     };
-    let environment = if request.demo {
-        trading212::Environment::Demo
-    } else {
-        trading212::Environment::Live
-    };
+    let environment = trading212::Environment::from_demo(request.demo);
 
     let mut fetches = state
         .dividend_imports

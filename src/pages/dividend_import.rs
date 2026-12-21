@@ -73,13 +73,48 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
     });
     let api_key = use_node_ref();
     let api_secret = use_node_ref();
-    let from = use_node_ref();
+    let from_override = use_state(|| None::<String>);
+    let latest_recorded = use_state(|| None::<Option<String>>);
+    let refresh_from = use_state(|| 0u32);
     let through = use_node_ref();
     let demo = use_state(|| false);
     let remember = use_node_ref();
     let connections = use_state(Trading212Connections::default);
     let decisions = use_state(BTreeMap::<String, DividendDuplicateDecision>::new);
     let duplicate_page = use_state(|| 0usize);
+    {
+        let latest_recorded = latest_recorded.clone();
+        let on_expired = props.on_expired.clone();
+        use_effect_with(
+            ((*platform).clone(), *demo, *refresh_from),
+            move |(platform, demo, _)| {
+                let cancelled = Rc::new(Cell::new(false));
+                if !platform.is_empty() {
+                    let platform = platform.clone();
+                    let demo = *demo;
+                    let cancelled = cancelled.clone();
+                    spawn_local(async move {
+                        let result = backend::latest_recorded_trading212(&platform, demo).await;
+                        if cancelled.get() {
+                            return;
+                        }
+                        match result {
+                            Ok(date) => latest_recorded.set(Some(date)),
+                            Err(error) if error.signed_out() => on_expired.emit(()),
+                            Err(_) => latest_recorded.set(Some(None)),
+                        }
+                    });
+                }
+                move || cancelled.set(true)
+            },
+        );
+    }
+    let from_value = from_override
+        .as_ref()
+        .or_else(|| latest_recorded.as_ref().and_then(Option::as_ref))
+        .cloned()
+        .unwrap_or_default();
+    let from_loading = !platform.is_empty() && latest_recorded.is_none();
     {
         let decisions = decisions.clone();
         let duplicate_page = duplicate_page.clone();
@@ -172,14 +207,15 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
     let preview = {
         let (platform, api_key, api_secret) =
             (platform.clone(), api_key.clone(), api_secret.clone());
-        let (from, through, demo) = (from.clone(), through.clone(), demo.clone());
+        let from = nonempty(from_value.clone());
+        let (through, demo) = (through.clone(), demo.clone());
         let remember = remember.clone();
         let stage = stage.clone();
         let on_expired = props.on_expired.clone();
         let refresh_connections = refresh_connections.clone();
         Callback::from(move |event: SubmitEvent| {
             event.prevent_default();
-            if stage.blocks_form() {
+            if stage.blocks_form() || from_loading {
                 return;
             }
             let input = Trading212Import {
@@ -189,7 +225,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                 save_connection: remember
                     .cast::<HtmlInputElement>()
                     .is_some_and(|input| input.checked()),
-                from: input_value(&from),
+                from: from.clone(),
                 through: input_value(&through),
                 demo: *demo,
             };
@@ -285,6 +321,8 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                 let stage = stage.clone();
                 let on_expired = props.on_expired.clone();
                 let on_imported = props.on_imported.clone();
+                let latest_recorded = latest_recorded.clone();
+                let refresh_from = refresh_from.clone();
                 let decisions = (*decisions).clone();
                 Callback::from(move |_| {
                     let Some(id) = id.clone() else { return };
@@ -292,10 +330,14 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                     let stage = stage.clone();
                     let on_expired = on_expired.clone();
                     let on_imported = on_imported.clone();
+                    let latest_recorded = latest_recorded.clone();
+                    let refresh_from = refresh_from.clone();
                     let decisions = decisions.clone();
                     spawn_local(async move {
                         match backend::apply_trading212(&id, &decisions).await {
                             Ok(result) => {
+                                latest_recorded.set(None);
+                                refresh_from.set(refresh_from.wrapping_add(1));
                                 on_imported.emit(());
                                 stage.set(Stage::Imported(result));
                             }
@@ -447,7 +489,13 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                                     <label class="form-label" for="t212-platform">{"Worthly platform"}</label>
                                     <select class="form-select" id="t212-platform" required=true onchange={{
                                         let platform = platform.clone();
-                                        Callback::from(move |event: Event| platform.set(event.target_unchecked_into::<HtmlSelectElement>().value()))
+                                        let from_override = from_override.clone();
+                                        let latest_recorded = latest_recorded.clone();
+                                        Callback::from(move |event: Event| {
+                                            from_override.set(None);
+                                            latest_recorded.set(None);
+                                            platform.set(event.target_unchecked_into::<HtmlSelectElement>().value());
+                                        })
                                     }}>
                                         <option value="" selected={platform.is_empty()}>{"Choose a platform"}</option>
                                         {for props.platforms.iter().map(|name| html! {
@@ -467,7 +515,12 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                                 }
                                 <div class="col-6 col-md-4">
                                     <label class="form-label" for="t212-from">{"From (optional)"}</label>
-                                    <input type="date" class="form-control" id="t212-from" ref={from} />
+                                    <input type="date" class="form-control" id="t212-from" value={from_value} oninput={{
+                                        let from_override = from_override.clone();
+                                        Callback::from(move |event: InputEvent| {
+                                            from_override.set(Some(event.target_unchecked_into::<HtmlInputElement>().value()));
+                                        })
+                                    }} />
                                 </div>
                                 <div class="col-6 col-md-4">
                                     <label class="form-label" for="t212-through">{"Through (optional)"}</label>
@@ -477,7 +530,13 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                                     <div class="form-check py-md-2">
                                         <input type="checkbox" class="form-check-input" id="t212-demo" checked={*demo} onchange={{
                                             let demo = demo.clone();
-                                            Callback::from(move |event: Event| demo.set(event.target_unchecked_into::<HtmlInputElement>().checked()))
+                                            let from_override = from_override.clone();
+                                            let latest_recorded = latest_recorded.clone();
+                                            Callback::from(move |event: Event| {
+                                                from_override.set(None);
+                                                latest_recorded.set(None);
+                                                demo.set(event.target_unchecked_into::<HtmlInputElement>().checked());
+                                            })
                                         }} />
                                         <label class="form-check-label" for="t212-demo">{"Demo account"}</label>
                                     </div>
@@ -494,7 +553,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                             }
                             if !matches!(*stage, Stage::Preview { .. }) {
                                 <div class="d-flex flex-wrap gap-2">
-                                    <button type="submit" class="btn btn-primary">{if saved { "Refetch dividends" } else { "Preview dividends" }}</button>
+                                    <button type="submit" class="btn btn-primary" disabled={from_loading}>{if saved { "Refetch dividends" } else { "Preview dividends" }}</button>
                                     if saved {
                                         <button type="button" class="btn btn-outline-secondary" onclick={forget}>{"Forget connection"}</button>
                                     }

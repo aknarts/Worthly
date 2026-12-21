@@ -322,6 +322,94 @@ async fn workbook_matches_keep_withholding_and_ambiguous_payments_can_be_reviewe
 
 #[tokio::test]
 #[ignore = "requires a disposable worthly_mcp_test MySQL 8.4 database"]
+async fn latest_recorded_includes_matches_and_scopes_the_broker_source() {
+    let admin = pool("WORTHLY_TEST_MCP_ADMIN_URL_FILE").await;
+    let app_pool = pool("WORTHLY_TEST_MCP_APP_URL_FILE").await;
+    let token = [86; 32];
+    let (portfolio, account_id) = account(
+        &admin,
+        "synthetic-trading212-latest",
+        &Sha256::digest(token),
+    )
+    .await;
+    let other_token = [87; 32];
+    let (other_portfolio, other_account) = account(
+        &admin,
+        "synthetic-trading212-latest-other",
+        &Sha256::digest(other_token),
+    )
+    .await;
+    let second_platform = sqlx::query(
+        "INSERT INTO tracked_accounts (portfolio_id, name, asset_type) VALUES (?, 'Second platform', 'Stock')",
+    )
+    .bind(portfolio)
+    .execute(&admin)
+    .await
+    .unwrap()
+    .last_insert_id()
+    .to_string();
+    let matched = payment(&account_id, "workbook:matched", "2026-03-21");
+    let mut tx = admin.begin().await.unwrap();
+    dividends::record_in(
+        &mut tx,
+        portfolio,
+        vec![
+            payment(&account_id, "trading212:direct", "2026-03-20"),
+            matched.clone(),
+            payment(&account_id, "workbook:unmatched", "2026-03-25"),
+            payment(&account_id, "trading212-demo:direct", "2026-03-24"),
+            payment(&second_platform, "trading212:direct", "2026-03-26"),
+        ],
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    reconciliation::save_links(
+        &mut tx,
+        portfolio,
+        account_id.parse().unwrap(),
+        vec![reconciliation::Link::new(
+            &payment(&account_id, "trading212:matched", &matched.date),
+            matched.source_id,
+        )],
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    dividends::record_in(
+        &mut tx,
+        other_portfolio,
+        vec![payment(&other_account, "trading212:direct", "2026-03-27")],
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    tx.commit().await.unwrap();
+
+    let app =
+        super::super::router(AppState::new(app_pool, HeaderValue::from_static(ORIGIN)).unwrap());
+    for (platform, demo, token, expected) in [
+        ("Trading%20212", false, token, json!("2026-03-21")),
+        ("Trading%20212", true, token, json!("2026-03-24")),
+        ("Second%20platform", false, token, json!("2026-03-26")),
+        ("Second%20platform", true, token, Value::Null),
+        ("Trading%20212", false, other_token, json!("2026-03-27")),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/dividends/import/trading212/latest-recorded?platform={platform}&demo={demo}"))
+                    .header(header::COOKIE, format!("__Host-worthly-session={}", hex::encode(token)))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable worthly_mcp_test MySQL 8.4 database"]
 async fn remembered_connection_is_encrypted_and_scoped_after_restart() {
     let admin = pool("WORTHLY_TEST_MCP_ADMIN_URL_FILE").await;
     let app = pool("WORTHLY_TEST_MCP_APP_URL_FILE").await;
