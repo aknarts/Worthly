@@ -846,7 +846,7 @@ async fn snapshots_are_exact_atomic_and_owner_scoped() {
     );
 
     for sql in [
-        "SELECT id FROM users WHERE FALSE",
+        "UPDATE users SET username = username WHERE FALSE",
         "SELECT version FROM _sqlx_migrations WHERE FALSE",
         "CREATE TABLE app_should_not_create_tables (id INT)",
     ] {
