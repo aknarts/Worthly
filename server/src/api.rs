@@ -111,6 +111,10 @@ pub fn router(state: AppState) -> Router {
                         .delete(dividend_import::forget_connection)
                         .layer(DefaultBodyLimit::max(1024)),
                 )
+                .route(
+                    "/dividends/import/trading212/latest-recorded",
+                    get(dividend_import::latest_recorded),
+                )
                 .route("/platforms", post(portfolio::change_platforms))
                 .route("/snapshots", post(portfolio::create_snapshot))
                 .route(

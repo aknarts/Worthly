@@ -30,6 +30,14 @@ pub enum Environment {
 }
 
 impl Environment {
+    pub(super) fn from_demo(demo: bool) -> Self {
+        if demo {
+            Self::Demo
+        } else {
+            Self::Live
+        }
+    }
+
     fn target(self) -> Target {
         match self {
             Self::Live => Target::Live,
@@ -37,7 +45,7 @@ impl Environment {
         }
     }
 
-    fn source_prefix(self) -> &'static str {
+    pub(super) fn source_prefix(self) -> &'static str {
         match self {
             Self::Live => "trading212:",
             Self::Demo => "trading212-demo:",
@@ -146,6 +154,7 @@ where
         if page.items.len() > 50 {
             return Err("Trading 212 returned a dividend page larger than expected.");
         }
+        let mut last_date = None;
         for item in page.items {
             let paid_on = item.paid_on.date();
             let date = NaiveDate::from_ymd_opt(
@@ -155,6 +164,7 @@ where
             )
             .filter(|date| (1000..=9999).contains(&date.year()))
             .ok_or("Trading 212 returned an invalid payment date.")?;
+            last_date = Some(date);
             if from.is_some_and(|from| date < from) || through.is_some_and(|through| date > through)
             {
                 continue;
@@ -169,11 +179,16 @@ where
             pages,
             retry_at: None,
         });
-        let Some(path) = page.next_page_path else {
-            return Ok(History {
-                dividends,
-                missing_gross,
-            });
+        // History is newest first, and payments on the From date can span pages.
+        let past_from = last_date.zip(from).is_some_and(|(date, from)| date < from);
+        let path = match page.next_page_path {
+            Some(path) if !past_from => path,
+            _ => {
+                return Ok(History {
+                    dividends,
+                    missing_gross,
+                });
+            }
         };
         if pages == MAX_PAGES || !seen.insert(path.clone()) {
             break;
@@ -340,7 +355,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retries_the_full_cursor_and_keeps_precise_gross_values() {
+    async fn retries_the_full_cursor_and_stops_after_the_inclusive_from_date() {
         const NEXT: &str = "https://live.trading212.com/api/v0/equity/history/dividends?limit=50&cursor=42&timestamp=123";
         let first = serde_json::from_str::<DividendHistoryPage>(&format!(
             r#"{{
@@ -353,11 +368,11 @@ mod tests {
         ))
         .unwrap();
         let second = serde_json::from_str::<DividendHistoryPage>(r#"{
-            "items": [{"reference":"test-2", "paidOn":"2026-01-03T00:00:00Z",
+            "items": [{"reference":"test-2", "paidOn":"2026-01-02T00:00:00+02:00",
                 "ticker":"SYN_GB_EQ", "tickerCurrency":"GBp", "amount":6, "type":"ORDINARY", "grossAmountPerShare":3, "quantity":2},
-                {"reference":"test-3", "paidOn":"2026-01-03T00:00:00Z", "ticker":"SYN_GB_EQ", "amount":6, "type":"ORDINARY"},
+                {"reference":"test-3", "paidOn":"2026-01-02T00:00:00+02:00", "ticker":"SYN_GB_EQ", "amount":6, "type":"ORDINARY"},
                 {"reference":"test-4", "paidOn":"2026-01-01T00:00:00Z", "ticker":"SYN_GB_EQ", "amount":6, "type":"ORDINARY"}],
-            "nextPagePath":null
+            "nextPagePath":"/api/v0/equity/history/dividends?limit=50&cursor=43"
         }"#).unwrap();
         let mut results = [Ok(first), Err(Error::Limit.into()), Ok(second)].into_iter();
         let mut requests = Vec::new();
@@ -376,7 +391,10 @@ mod tests {
             },
             |next| {
                 requests.push(next);
-                ready((results.next().unwrap(), Some(quick_rate())))
+                ready((
+                    results.next().expect("unexpected dividend page request"),
+                    Some(quick_rate()),
+                ))
             },
         )
         .await
@@ -398,6 +416,7 @@ mod tests {
         assert_eq!(usd.amount, "0.30864197253086419725");
         assert_eq!(usd.currency, "USD");
         assert!(usd.tax.is_none() && usd.tax_currency.is_none());
+        assert_eq!(history.dividends[1].date, "2026-01-02");
         assert_eq!(history.dividends[1].amount, "6");
         assert_eq!(history.dividends[1].currency, "GBX");
     }

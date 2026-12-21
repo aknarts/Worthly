@@ -279,6 +279,21 @@ pub async fn trading212_connections() -> Result<Trading212Connections, BackendEr
     read_json(response).await
 }
 
+pub async fn latest_recorded_trading212(
+    platform: &str,
+    demo: bool,
+) -> Result<Option<String>, BackendError> {
+    let response = Request::get("/api/dividends/import/trading212/latest-recorded")
+        .query([
+            ("platform", platform),
+            ("demo", if demo { "true" } else { "false" }),
+        ])
+        .send()
+        .await
+        .map_err(|_| BackendError::unavailable())?;
+    read_json(response).await
+}
+
 pub async fn forget_trading212(platform: &str, demo: bool) -> Result<(), BackendError> {
     #[derive(Serialize)]
     struct Forget<'a> {
