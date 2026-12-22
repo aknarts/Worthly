@@ -536,7 +536,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 <div class="d-flex gap-2">
                                     <button
                                         type="button"
-                                        class="btn btn-sm btn-success"
+                                        class="btn btn-sm btn-primary"
                                         onclick={on_submit_with_manual_rates}
                                         disabled={date_error.is_some() || manual_rates.is_empty() || entries.iter().any(|entry| entry.platform.is_empty())}
                                     >

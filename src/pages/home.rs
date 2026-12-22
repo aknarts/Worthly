@@ -67,7 +67,7 @@ pub fn home(props: &HomeProps) -> Html {
                                 <h2 class="h5">{"Net worth over time"}</h2>
                                 <NetWorthChart
                                     snapshots={snapshots.iter().map(|stored| (*stored).clone()).collect::<Vec<_>>()}
-                                    {currency}
+                                    {currency} theme={props.theme}
                                 />
                             </div>
                         </section>
@@ -77,7 +77,7 @@ pub fn home(props: &HomeProps) -> Html {
                             <div class="card-body">
                                 <h2 class="h5">{"Latest platform allocation"}</h2>
                                 if latest.snapshot.total_value_in_currency(currency).is_some() {
-                                    <AllocationChart snapshot={latest.snapshot.clone()} {currency} />
+                                    <AllocationChart snapshot={latest.snapshot.clone()} {currency} theme={props.theme} />
                                 } else {
                                     <p class="text-body-secondary">
                                         {"Allocation needs a value and exchange rate for every platform."}

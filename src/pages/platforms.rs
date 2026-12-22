@@ -361,21 +361,21 @@ pub fn platforms() -> Html {
                                                     <tr>
                                                         <td><strong>{&platform.name}</strong></td>
                                                         <td>
-                                                            <span class="badge bg-secondary">
+                                                            <span class="badge badge-neutral">
                                                                 {platform.asset_type.to_string()}
                                                             </span>
                                                         </td>
                                                         <td>
                                                             {if platform.active {
                                                                 html! {
-                                                                    <span class="badge bg-success">
+                                                                    <span class="badge badge-success">
                                                                         <i class="bi bi-check-circle me-1"></i>
                                                                         {"Active"}
                                                                     </span>
                                                                 }
                                                             } else {
                                                                 html! {
-                                                                    <span class="badge bg-secondary">
+                                                                    <span class="badge badge-neutral">
                                                                         <i class="bi bi-dash-circle me-1"></i>
                                                                         {"Inactive"}
                                                                     </span>

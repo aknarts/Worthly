@@ -1,109 +1,269 @@
-:root {
-    /* Theme colors for financial data */
-    --gain-color: #198754;
-    --loss-color: #dc3545;
-    --neutral-color: #6c757d;
-
-    /* Currency-specific colors */
-    --czk-color: #0d6efd;
-    --usd-color: #198754;
-    --eur-color: #0dcaf0;
-
-    /* Light theme colors */
-    --bg-primary: #ffffff;
-    --bg-secondary: #f8f9fa;
-    --text-primary: #212529;
-    --text-secondary: #6c757d;
-    --border-color: #dee2e6;
-    --card-bg: #ffffff;
+/* Theme roles shared by Bootstrap components and Worthly surfaces. */
+:root,
+[data-bs-theme="light"] {
+    color-scheme: light;
+    --bs-body-color: #17283e;
+    --bs-body-bg: #f5f7fb;
+    --bs-secondary-color: #485c74;
+    --bs-secondary-bg: #e8eef6;
+    --bs-tertiary-bg: #eef3f9;
+    --bs-border-color: #d3deeb;
+    --surface-raised: #ffffff;
+    --surface-tint: #eaf1fb;
+    --control-border: #7588a1;
+    --action: #2456a6;
+    --action-rgb: 36, 86, 166;
+    --action-hover: #194382;
+    --action-hover-rgb: 25, 67, 130;
+    --action-active: #133468;
+    --on-action: #ffffff;
+    --action-tint: #e0ebfb;
+    --focus-color: #2456a6;
+    --check-fill: #2456a6;
+    --gain: #12653e;
+    --gain-rgb: 18, 101, 62;
+    --gain-bg: #e7f5eb;
+    --gain-border: #9dc9ac;
+    --loss: #a52e42;
+    --loss-rgb: 165, 46, 66;
+    --loss-bg: #fbeeef;
+    --loss-border: #e4aeb9;
+    --notice: #724906;
+    --notice-bg: #fbf1db;
+    --notice-border: #ddbd77;
 }
 
 [data-bs-theme="dark"] {
-    /* Dark theme colors */
-    --bg-primary: #212529;
-    --bg-secondary: #343a40;
-    --text-primary: #f8f9fa;
-    --text-secondary: #adb5bd;
-    --border-color: #495057;
-    --card-bg: #2b3035;
-
-    /* Adjust gain/loss colors for dark mode */
-    --gain-color: #28a745;
-    --loss-color: #dc3545;
+    color-scheme: dark;
+    --bs-body-color: #e9f0fa;
+    --bs-body-bg: #111b29;
+    --bs-secondary-color: #abbcd2;
+    --bs-secondary-bg: #263750;
+    --bs-tertiary-bg: #1b2a3e;
+    --bs-border-color: #354962;
+    --surface-raised: #182537;
+    --surface-tint: #1c304c;
+    --control-border: #7186a1;
+    --action: #9fc2ff;
+    --action-rgb: 159, 194, 255;
+    --action-hover: #c1d9ff;
+    --action-hover-rgb: 193, 217, 255;
+    --action-active: #d8e7ff;
+    --on-action: #102649;
+    --action-tint: #254269;
+    --focus-color: #a7cbff;
+    --check-fill: #335f9e;
+    --gain: #81d8aa;
+    --gain-rgb: 129, 216, 170;
+    --gain-bg: #17362f;
+    --gain-border: #3b775e;
+    --loss: #ff9aab;
+    --loss-rgb: 255, 154, 171;
+    --loss-bg: #3d2635;
+    --loss-border: #96566a;
+    --notice: #f3cf86;
+    --notice-bg: #382d1d;
+    --notice-border: #806639;
 }
 
-[data-bs-theme="dark"] body {
-    background-color: var(--bg-primary);
-    color: var(--text-primary);
+:root,
+[data-bs-theme] {
+    --bs-primary: var(--action);
+    --bs-primary-rgb: var(--action-rgb);
+    --bs-link-color: var(--action);
+    --bs-link-color-rgb: var(--action-rgb);
+    --bs-link-hover-color: var(--action-hover);
+    --bs-link-hover-color-rgb: var(--action-hover-rgb);
+    --bs-success-rgb: var(--gain-rgb);
+    --bs-danger-rgb: var(--loss-rgb);
+    --bs-form-invalid-color: var(--loss);
+    --bs-form-invalid-border-color: var(--loss);
+    scrollbar-color: var(--control-border) var(--bs-body-bg);
 }
 
-[data-bs-theme="dark"] .card {
-    background-color: var(--card-bg);
-    color: var(--text-primary);
-    border-color: var(--border-color);
+::selection {
+    background-color: var(--action);
+    color: var(--on-action);
 }
 
-[data-bs-theme="dark"] .navbar {
-    background-color: var(--bg-secondary) !important;
+.app-navbar {
+    --bs-navbar-color: var(--bs-secondary-color);
+    --bs-navbar-hover-color: var(--bs-body-color);
+    --bs-navbar-active-color: var(--action);
+    --bs-navbar-brand-color: var(--bs-body-color);
+    --bs-navbar-brand-hover-color: var(--action);
+    --bs-navbar-toggler-border-color: var(--control-border);
+    background-color: var(--surface-raised);
+    border-bottom: 1px solid var(--bs-border-color);
 }
 
-[data-bs-theme="dark"] .app-footer {
-    background-color: var(--bg-secondary);
-    border-top-color: var(--border-color);
-    color: var(--text-secondary);
+.app-navbar a.nav-link {
+    border-radius: var(--bs-border-radius);
 }
 
-[data-bs-theme="dark"] .summary-card {
-    background-color: var(--card-bg);
-    border-color: var(--border-color);
+.app-navbar a.nav-link:hover {
+    background-color: var(--bs-tertiary-bg);
+    color: var(--bs-navbar-hover-color);
 }
 
-[data-bs-theme="dark"] .summary-card .card-title {
-    color: var(--text-secondary);
+.app-navbar a.nav-link[aria-current="page"] {
+    background-color: var(--action-tint);
+    color: var(--bs-navbar-active-color);
+    font-weight: 600;
 }
 
-[data-bs-theme="dark"] .text-muted {
-    color: var(--text-secondary) !important;
+.card {
+    --bs-card-bg: var(--surface-raised);
+    --bs-card-cap-bg: var(--bs-tertiary-bg);
+    --bs-card-border-color: var(--bs-border-color);
 }
 
-[data-bs-theme="dark"] .table {
-    color: var(--text-primary);
-    border-color: var(--border-color);
+.table {
+    --bs-table-color: var(--bs-body-color);
+    --bs-table-bg: var(--surface-raised);
+    --bs-table-border-color: var(--bs-border-color);
+    --bs-table-striped-color: var(--bs-body-color);
+    --bs-table-striped-bg: var(--bs-tertiary-bg);
+    --bs-table-hover-color: var(--bs-body-color);
+    --bs-table-hover-bg: var(--surface-tint);
 }
 
-[data-bs-theme="dark"] .table thead th {
-    border-color: var(--border-color);
-    background-color: var(--bg-secondary);
-    color: var(--text-primary);
+.table > :is(thead, tfoot) > tr > * {
+    --bs-table-bg: var(--bs-tertiary-bg);
 }
 
-[data-bs-theme="dark"] .table tbody tr {
-    border-color: var(--border-color);
-    background-color: var(--card-bg);
-    color: var(--text-primary);
+.btn-primary {
+    --bs-btn-color: var(--on-action);
+    --bs-btn-bg: var(--action);
+    --bs-btn-border-color: var(--action);
+    --bs-btn-hover-color: var(--on-action);
+    --bs-btn-hover-bg: var(--action-hover);
+    --bs-btn-hover-border-color: var(--action-hover);
+    --bs-btn-active-color: var(--on-action);
+    --bs-btn-active-bg: var(--action-active);
+    --bs-btn-active-border-color: var(--action-active);
+    --bs-btn-disabled-color: var(--bs-secondary-color);
+    --bs-btn-disabled-bg: var(--bs-secondary-bg);
+    --bs-btn-disabled-border-color: var(--control-border);
 }
 
-[data-bs-theme="dark"] .table tbody td {
-    border-color: var(--border-color);
-    background-color: var(--card-bg);
-    color: var(--text-primary);
+.btn-outline-primary {
+    --bs-btn-color: var(--action);
+    --bs-btn-border-color: var(--action);
+    --bs-btn-hover-color: var(--action);
+    --bs-btn-hover-bg: var(--action-tint);
+    --bs-btn-hover-border-color: var(--action);
+    --bs-btn-active-color: var(--on-action);
+    --bs-btn-active-bg: var(--action);
+    --bs-btn-active-border-color: var(--action);
+    --bs-btn-disabled-color: var(--bs-secondary-color);
+    --bs-btn-disabled-bg: var(--bs-secondary-bg);
+    --bs-btn-disabled-border-color: var(--control-border);
 }
 
-[data-bs-theme="dark"] .table tfoot {
-    border-color: var(--border-color);
-    background-color: var(--bg-secondary);
-    color: var(--text-primary);
+.btn-secondary,
+.btn-outline-secondary {
+    --bs-btn-color: var(--bs-secondary-color);
+    --bs-btn-border-color: var(--control-border);
+    --bs-btn-hover-color: var(--bs-body-color);
+    --bs-btn-hover-bg: var(--bs-tertiary-bg);
+    --bs-btn-hover-border-color: var(--control-border);
+    --bs-btn-active-color: var(--bs-body-color);
+    --bs-btn-active-bg: var(--bs-secondary-bg);
+    --bs-btn-active-border-color: var(--control-border);
+    --bs-btn-disabled-color: var(--bs-secondary-color);
+    --bs-btn-disabled-bg: var(--bs-secondary-bg);
+    --bs-btn-disabled-border-color: var(--control-border);
 }
 
-[data-bs-theme="dark"] .table tfoot td {
-    border-color: var(--border-color);
-    background-color: var(--bg-secondary);
-    color: var(--text-primary);
+.btn-secondary {
+    --bs-btn-bg: var(--surface-raised);
 }
 
-[data-bs-theme="dark"] .table-hover tbody tr:hover {
-    background-color: rgba(255, 255, 255, 0.05);
-    color: var(--text-primary);
+.btn-outline-danger {
+    --bs-btn-color: var(--loss);
+    --bs-btn-border-color: var(--loss);
+    --bs-btn-hover-color: var(--loss);
+    --bs-btn-hover-bg: var(--loss-bg);
+    --bs-btn-hover-border-color: var(--loss);
+    --bs-btn-active-color: var(--loss);
+    --bs-btn-active-bg: var(--loss-bg);
+    --bs-btn-active-border-color: var(--loss);
+    --bs-btn-disabled-color: var(--bs-secondary-color);
+    --bs-btn-disabled-bg: var(--bs-secondary-bg);
+    --bs-btn-disabled-border-color: var(--control-border);
+}
+
+.btn:disabled {
+    opacity: 1;
+}
+
+.alert-info {
+    --bs-alert-color: var(--action);
+    --bs-alert-bg: var(--action-tint);
+    --bs-alert-border-color: var(--control-border);
+}
+
+.alert-success {
+    --bs-alert-color: var(--gain);
+    --bs-alert-bg: var(--gain-bg);
+    --bs-alert-border-color: var(--gain-border);
+}
+
+.alert-danger {
+    --bs-alert-color: var(--loss);
+    --bs-alert-bg: var(--loss-bg);
+    --bs-alert-border-color: var(--loss-border);
+}
+
+.alert-warning {
+    --bs-alert-color: var(--notice);
+    --bs-alert-bg: var(--notice-bg);
+    --bs-alert-border-color: var(--notice-border);
+}
+
+.badge-success {
+    --bs-badge-color: var(--gain);
+    background-color: var(--gain-bg);
+}
+
+.badge-neutral {
+    --bs-badge-color: var(--bs-secondary-color);
+    background-color: var(--bs-secondary-bg);
+}
+
+.form-control,
+.form-select,
+.form-check-input {
+    border-color: var(--control-border);
+    background-color: var(--surface-raised);
+    caret-color: var(--action);
+}
+
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    background-color: var(--surface-raised);
+    border-color: var(--focus-color);
+    box-shadow: none;
+}
+
+/* Bootstrap's checkmark is white in both themes. */
+.form-check-input:checked {
+    background-color: var(--check-fill);
+    border-color: var(--action);
+}
+
+:focus-visible,
+.btn:focus-visible,
+.btn-close:focus-visible,
+.form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+.navbar-toggler:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
+    box-shadow: none;
 }
 
 /* Financial number styling */
@@ -114,6 +274,7 @@
 
 .dashboard-summary {
     margin-inline: 0;
+    background-color: var(--surface-tint);
 }
 
 .earnings-chart {
@@ -153,57 +314,6 @@
     white-space: nowrap;
 }
 
-.gain {
-    color: var(--gain-color);
-}
-
-.loss {
-    color: var(--loss-color);
-}
-
-.gain::before {
-    content: '+';
-}
-
-.percentage {
-    font-size: 0.9em;
-}
-
-/* Currency badges */
-.currency-czk {
-    background-color: var(--czk-color);
-}
-
-.currency-usd {
-    background-color: var(--usd-color);
-}
-
-.currency-eur {
-    background-color: var(--eur-color);
-}
-
-/* Dashboard cards */
-.summary-card {
-    border-left: 4px solid var(--bs-primary);
-    transition: transform 0.2s;
-}
-
-.summary-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-}
-
-.summary-card .card-title {
-    font-size: 0.9rem;
-    text-transform: uppercase;
-    color: var(--neutral-color);
-}
-
-.summary-card .card-value {
-    font-size: 2rem;
-    font-weight: bold;
-}
-
 /* Platform table styling */
 .platform-table td.amount,
 .platform-table th.amount {
@@ -219,11 +329,7 @@
 }
 
 .platform-table th.sortable:hover {
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
-[data-bs-theme="dark"] .platform-table th.sortable:hover {
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: var(--action-tint);
 }
 
 .platform-table th.sortable::after {
@@ -251,13 +357,6 @@
     min-height: 200px;
 }
 
-/* Responsive adjustments */
-@media (max-width: 768px) {
-    .summary-card .card-value {
-        font-size: 1.5rem;
-    }
-}
-
 /* Navbar customization */
 .navbar-brand {
     font-weight: bold;
@@ -268,8 +367,8 @@
 .app-footer {
     margin-top: auto;
     padding: 1rem 0;
-    background-color: #f8f9fa;
-    border-top: 1px solid #dee2e6;
+    background-color: var(--surface-raised);
+    border-top: 1px solid var(--bs-border-color);
 }
 
 .dividend-chart {
