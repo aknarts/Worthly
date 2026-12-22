@@ -100,92 +100,57 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
         _ => "Unavailable".to_owned(),
     };
 
+    let platform_id = format!("platform-{index}");
+    let currency_id = format!("currency-{index}");
+    let remove_label = if entry.platform.is_empty() {
+        format!("Remove platform entry {}", index + 1)
+    } else {
+        format!("Remove platform entry {} ({})", index + 1, entry.platform)
+    };
+
     html! {
-        <div class="card mb-3">
-            <div class="card-body">
-                <div class="row g-3 align-items-start">
-                    // Platform selector
-                    <div class="col-sm-8 col-xl-4">
-                        <label for={format!("platform-{index}")} class="form-label">
-                            {"Platform"}
-                            <span class="text-danger">{" *"}</span>
-                        </label>
-                        <select
-                            class="form-select"
-                            id={format!("platform-{index}")}
-                            onchange={on_platform_change}
-                            required={true}
-                        >
-                            <option value="" disabled={true} selected={entry.platform.is_empty()}>{"Select platform..."}</option>
-                            {for props.platforms.iter().map(|platform| {
-                                html! {
-                                    <option value={platform.clone()} selected={*platform == entry.platform}>
-                                        {platform}
-                                    </option>
-                                }
-                            })}
-                        </select>
-                    </div>
-
-                    // Currency selector
-                    <div class="col-sm-4 col-xl-2">
-                        <label for={format!("currency-{index}")} class="form-label">
-                            {"Currency"}
-                            <span class="text-danger">{" *"}</span>
-                        </label>
-                        <select
-                            class="form-select"
-                            id={format!("currency-{index}")}
-                            onchange={on_currency_change}
-                            required={true}
-                        >
-                            {for Currency::all().into_iter().map(|currency| html! {
-                                <option value={currency.code()} selected={currency == entry.currency}>{currency.code()}</option>
-                            })}
-                        </select>
-                    </div>
-
-                    // Invested amount
-                    <div class="col-sm-6 col-xl-3">
-                        <CurrencyInput
-                            value={entry.invested_amount}
-                            on_change={on_invested_change}
-                            label="Invested"
-                            placeholder="Unknown"
-                            id={format!("invested-{index}")}
-                            min={Decimal::ZERO}
-                        />
-                    </div>
-
-                    // Current value
-                    <div class="col-sm-6 col-xl-3">
-                        <CurrencyInput
-                            value={entry.current_value_amount}
-                            on_change={on_current_value_change}
-                            label="Current Value"
-                            placeholder="Unknown"
-                            id={format!("current-value-{index}")}
-                            min={Decimal::ZERO}
-                        />
-                    </div>
-
+        <fieldset class="border-top mt-3 pt-2">
+            <legend class="float-none w-auto pe-2 mb-1 fs-6 fw-semibold">{format!("Entry {}", index + 1)}</legend>
+            <div class="row g-3">
+                <div class="col-sm-8 col-xl-4">
+                    <label class="form-label" for={platform_id.clone()}>
+                        {"Platform"}<span class="text-danger" aria-hidden="true">{" *"}</span>
+                    </label>
+                    <select id={platform_id} class="form-select" onchange={on_platform_change} required={true}>
+                        <option value="" disabled={true} selected={entry.platform.is_empty()}>{"Select platform..."}</option>
+                        {for props.platforms.iter().map(|platform| html! {
+                            <option value={platform.clone()} selected={*platform == entry.platform}>{platform}</option>
+                        })}
+                    </select>
                 </div>
-
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
-                    <small class="text-muted">
-                        {"Gain/Loss: "}
-                        <span class={classes!(gain_loss_class)}>
-                            {gain_loss_text}
-                        </span>
-                    </small>
-                    if props.removable {
-                        <button type="button" class="btn btn-sm btn-outline-danger" onclick={on_remove_click}
-                            aria-label={format!("Remove platform entry {}", index + 1)}>
-                            {"Remove"}
-                        </button>
-                    }
+                <div class="col-sm-4 col-xl-2">
+                    <label class="form-label" for={currency_id.clone()}>
+                        {"Currency"}<span class="text-danger" aria-hidden="true">{" *"}</span>
+                    </label>
+                    <select id={currency_id} class="form-select" onchange={on_currency_change} required={true}>
+                        {for Currency::all().into_iter().map(|currency| html! {
+                            <option value={currency.code()} selected={currency == entry.currency}>{currency.code()}</option>
+                        })}
+                    </select>
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <CurrencyInput value={entry.invested_amount} on_change={on_invested_change}
+                        label="Invested" placeholder="Unknown" id={format!("invested-{index}")} />
+                </div>
+                <div class="col-sm-6 col-xl-3">
+                    <CurrencyInput value={entry.current_value_amount} on_change={on_current_value_change}
+                        label="Current Value" placeholder="Unknown" id={format!("current-value-{index}")} />
                 </div>
             </div>
-        </div>
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+                <small class="text-body-secondary text-break">
+                    {"Gain/Loss: "}<span class={classes!(gain_loss_class)}>{gain_loss_text}</span>
+                </small>
+                if props.removable {
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick={on_remove_click}
+                        aria-label={remove_label}>{"Remove platform"}</button>
+                }
+            </div>
+        </fieldset>
     }
 }

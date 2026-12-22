@@ -17,7 +17,7 @@ pub fn snapshots() -> Html {
     html! {
         <section class="container py-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-                <h1 class="mb-0">{"Snapshots"}</h1>
+                <h1 class="mb-0" id="snapshots-heading">{"Snapshots"}</h1>
                 <Link<Route> to={Route::Add} classes="btn btn-primary">{"Add snapshot"}</Link<Route>>
             </div>
             if let Some(error) = error.as_ref().or(portfolio.handle.error.as_ref()) {
@@ -26,7 +26,7 @@ pub fn snapshots() -> Html {
             if snapshots.is_empty() {
                 <p class="text-body-secondary">{"Save a snapshot to start tracking your portfolio."}</p>
             } else {
-                <div class="table-responsive" tabindex="0" role="region" aria-label="Snapshot history">
+                <div class="table-responsive" tabindex="0" role="region" aria-labelledby="snapshots-heading">
                     <table class="table table-hover align-middle records-table" role="table">
                         <thead role="rowgroup">
                             <tr role="row">

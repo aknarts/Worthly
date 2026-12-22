@@ -53,7 +53,20 @@ pub fn dividends() -> Html {
         }
         (_, None) => html! { <Loading /> },
         (_, Some(Err(message))) => {
-            html! { <p class="alert alert-danger" role="alert">{message}</p> }
+            let retry = {
+                let result = result.clone();
+                let refresh = refresh.clone();
+                Callback::from(move |_| {
+                    result.set(None);
+                    refresh.set(refresh.wrapping_add(1));
+                })
+            };
+            html! {
+                <div class="alert alert-danger">
+                    <p role="alert">{message}</p>
+                    <button class="btn btn-outline-danger" type="button" onclick={retry}>{"Retry loading dividends"}</button>
+                </div>
+            }
         }
         (_, Some(Ok(page))) => {
             let previous = {
@@ -84,8 +97,8 @@ pub fn dividends() -> Html {
                     if page.dividends.is_empty() {
                         <p class="text-body-secondary">{"No dividend payments recorded."}</p>
                     } else {
-                        <h2 class="h5 mb-3">{"Dividend payments"}</h2>
-                        <div class="table-responsive" tabindex="0" role="region" aria-label="Dividend payments">
+                        <h2 class="h5 mb-3" id="dividend-payments">{"Dividend payments"}</h2>
+                        <div class="table-responsive" role="region" aria-labelledby="dividend-payments" tabindex="0">
                             <table class="table table-hover align-middle">
                                 <thead>
                                     <tr>

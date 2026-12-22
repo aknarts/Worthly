@@ -1,6 +1,6 @@
 use gloo::storage::{SessionStorage, Storage};
 use wasm_bindgen_futures::spawn_local;
-use web_sys::HtmlInputElement;
+use web_sys::{HtmlElement, HtmlInputElement};
 use yew::prelude::*;
 use yew_router::prelude::*;
 
@@ -95,6 +95,7 @@ struct SignInProps {
 
 #[function_component(SignIn)]
 fn sign_in(props: &SignInProps) -> Html {
+    use_effect_with((), |_| set_page_title("Sign in"));
     let username = use_node_ref();
     let password = use_node_ref();
     let error = use_state(|| props.initial_message.clone());
@@ -183,6 +184,29 @@ struct AppShellProps {
 
 #[function_component(AppShell)]
 fn app_shell(props: &AppShellProps) -> Html {
+    let route = use_route::<Route>().unwrap_or(Route::NotFound);
+    let main = use_node_ref();
+    let previous_route = use_mut_ref(|| None::<Route>);
+    {
+        let main = main.clone();
+        use_effect_with(route.clone(), move |route| {
+            set_page_title(route.title());
+            if previous_route.borrow_mut().replace(route.clone()).is_some() {
+                if let Some(main) = main.cast::<HtmlElement>() {
+                    let _ = main.focus();
+                }
+            }
+        });
+    }
+    let skip_to_main = {
+        let main = main.clone();
+        Callback::from(move |event: MouseEvent| {
+            event.prevent_default();
+            if let Some(main) = main.cast::<HtmlElement>() {
+                let _ = main.focus();
+            }
+        })
+    };
     let backend_context = use_context::<BackendContext>();
     let error = use_state(|| None::<String>);
     let (status, action) = match &backend_context {
@@ -213,12 +237,15 @@ fn app_shell(props: &AppShellProps) -> Html {
     html! {
         <PortfolioProvider>
             <div class="d-flex flex-column min-vh-100">
+                <a class="visually-hidden-focusable app-skip-link" href="#main-content" onclick={skip_to_main}>
+                    {"Skip to main content"}
+                </a>
                 <Navbar theme={props.theme} on_toggle_theme={props.on_toggle_theme.clone()} {status} {action} {backend_mode} {on_session_action} />
-                <main class="flex-grow-1">
+                <main id="main-content" tabindex="-1" ref={main} class="flex-grow-1">
                     {error.as_ref().map(|message| html! {
                         <div class="container mt-3"><p class="alert alert-danger" role="alert">{message}</p></div>
                     }).unwrap_or_default()}
-                    <Switch<Route> render={move |route| switch(route, theme)} />
+                    {switch(route, theme)}
                 </main>
                 <footer class="app-footer text-center text-muted">
                     <div class="container">
@@ -230,6 +257,12 @@ fn app_shell(props: &AppShellProps) -> Html {
     }
 }
 
+fn set_page_title(title: &str) {
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        document.set_title(&format!("{title} | Worthly"));
+    }
+}
+
 fn switch(routes: Route, theme: Theme) -> Html {
     match routes {
         Route::Home => html! { <Home {theme} /> },
@@ -238,7 +271,10 @@ fn switch(routes: Route, theme: Theme) -> Html {
         Route::Dividends => html! { <Dividends /> },
         Route::Earnings => html! { <Earnings /> },
         Route::Add => html! { <Add /> },
-        Route::Edit { id } => html! { <Edit {id} /> },
+        Route::Edit { id } => {
+            let key = id.clone();
+            html! { <Edit {key} {id} /> }
+        }
         Route::NotFound => html! { <NotFound /> },
     }
 }

@@ -1,15 +1,25 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use std::rc::Rc;
 use std::str::FromStr;
+use std::{cell::Cell, rc::Rc};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::spawn_local;
-use web_sys::HtmlInputElement;
+use web_sys::{HtmlFormElement, HtmlInputElement};
 use yew::prelude::*;
 
 use crate::components::forms::PlatformEntryRow;
 use crate::models::{Currency, ExchangeRate, PlatformEntry, PortfolioSnapshot};
 use crate::services::ExchangeRateService;
+
+const RATE_LOOKUP_TIMEOUT_MS: u32 = 10_000;
+
+fn parse_rate(value: &str) -> Option<Decimal> {
+    value
+        .trim()
+        .parse::<Decimal>()
+        .ok()
+        .filter(|rate| *rate > Decimal::ZERO)
+}
 
 /// Calculate average exchange rates from existing snapshots for each currency pair
 fn calculate_average_rates(
@@ -74,7 +84,7 @@ pub struct SnapshotFormProps {
     #[prop_or_default]
     pub snapshot: Option<PortfolioSnapshot>,
     /// Callback when form is submitted with valid data
-    pub on_submit: Callback<PortfolioSnapshot>,
+    pub on_submit: Callback<(PortfolioSnapshot, Callback<()>)>,
     /// Callback when form is cancelled
     pub on_cancel: Callback<()>,
     /// List of available platforms
@@ -95,26 +105,30 @@ impl PartialEq for SnapshotFormProps {
             && self.platforms == other.platforms
             && self.lookup_rates == other.lookup_rates
             && self.all_snapshots == other.all_snapshots
-        // Skip comparing callbacks and function pointers
+            && self.on_submit == other.on_submit
+            && self.on_cancel == other.on_cancel
+            && Rc::ptr_eq(&self.date_exists, &other.date_exists)
     }
 }
 
 #[function_component(SnapshotForm)]
 pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     // Initialize form state from props
-    let date = use_state(|| {
+    let date_text = use_state(|| {
         props
             .snapshot
             .as_ref()
             .map(|s| s.date)
             .unwrap_or_else(|| chrono::Local::now().date_naive())
+            .to_string()
     });
 
     let entries = use_state(|| {
         props
             .snapshot
             .as_ref()
-            .map(|s| s.entries.clone())
+            .map(|snapshot| snapshot.entries.clone())
+            .filter(|entries| !entries.is_empty())
             .unwrap_or_else(|| {
                 vec![PlatformEntry::new(
                     "",
@@ -123,7 +137,11 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                     Currency::CZK,
                 )]
             })
+            .into_iter()
+            .enumerate()
+            .collect::<Vec<_>>()
     });
+    let next_entry_key = use_mut_ref(|| entries.len());
 
     let exchange_rates = use_state(|| {
         props
@@ -133,8 +151,25 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
             .unwrap_or_default()
     });
 
-    let date_error = use_state(|| None::<String>);
     let is_editing = props.snapshot.is_some();
+    let today = chrono::Local::now().date_naive();
+    let date = date_text.parse::<NaiveDate>().ok();
+    let date_error = match date {
+        None => Some("Enter a valid snapshot date.".to_owned()),
+        Some(date) if date > today => Some("Date cannot be in the future.".to_owned()),
+        Some(date) if (props.date_exists)(date, is_editing) => {
+            Some(format!("A snapshot for {date} already exists."))
+        }
+        Some(_) => None,
+    };
+    let form = use_node_ref();
+    let busy = use_mut_ref(|| false);
+    let is_saving = use_state(|| false);
+    let mounted = use_mut_ref(|| true);
+    {
+        let mounted = mounted.clone();
+        use_effect_with((), move |_| move || *mounted.borrow_mut() = false);
+    }
     let is_fetching_rates = use_state(|| false);
     let fetch_error = use_state(|| None::<String>);
     let show_manual_rates = use_state(|| false);
@@ -168,153 +203,158 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                 .get(&(*from, *to))
                 .copied()
                 .unwrap_or_else(|| default_rate_for_pair(*from, *to));
-            rates.insert((*from, *to), rate);
+            rates.insert((*from, *to), rate.to_string());
         }
         rates
     });
+    let has_invalid_rate = manual_rates
+        .values()
+        .any(|value| !value.trim().is_empty() && parse_rate(value).is_none());
+    let has_valid_rate = manual_rates
+        .values()
+        .any(|value| parse_rate(value).is_some());
 
-    // Date input handler
     let on_date_change = {
-        let date = date.clone();
-        let date_error = date_error.clone();
-        let date_exists = props.date_exists.clone();
-
-        Callback::from(move |e: Event| {
-            let input: HtmlInputElement = e.target_unchecked_into();
-            let date_str = input.value();
-
-            match NaiveDate::parse_from_str(&date_str, "%Y-%m-%d") {
-                Ok(new_date) => {
-                    // Check if date already exists
-                    if (date_exists)(new_date, is_editing) {
-                        date_error.set(Some(format!(
-                            "A snapshot for {} already exists",
-                            new_date.format("%Y-%m-%d")
-                        )));
-                    } else if new_date > chrono::Local::now().date_naive() {
-                        date_error.set(Some("Date cannot be in the future".to_string()));
-                    } else {
-                        date_error.set(None);
-                        date.set(new_date);
-                    }
-                }
-                Err(_) => {
-                    date_error.set(Some("Invalid date format".to_string()));
-                }
-            }
+        let date_text = date_text.clone();
+        Callback::from(move |event: Event| {
+            let input: HtmlInputElement = event.target_unchecked_into();
+            date_text.set(input.value());
         })
     };
 
-    // Entry change handler
     let on_entry_change = {
         let entries = entries.clone();
         Callback::from(move |(index, entry): (usize, PlatformEntry)| {
-            let mut new_entries = (*entries).clone();
-            if index < new_entries.len() {
-                new_entries[index] = entry;
-                entries.set(new_entries);
+            let mut rows = (*entries).clone();
+            if let Some((_, current)) = rows.get_mut(index) {
+                *current = entry;
+                entries.set(rows);
             }
         })
     };
 
-    // Remove entry handler
     let on_entry_remove = {
         let entries = entries.clone();
         Callback::from(move |index: usize| {
-            let mut new_entries = (*entries).clone();
-            if index < new_entries.len() {
-                new_entries.remove(index);
-                entries.set(new_entries);
+            let mut rows = (*entries).clone();
+            if rows.len() > 1 && index < rows.len() {
+                rows.remove(index);
+                entries.set(rows);
             }
         })
     };
 
-    // Add new entry handler
     let on_add_entry = {
         let entries = entries.clone();
         Callback::from(move |_| {
-            let mut new_entries = (*entries).clone();
-            new_entries.push(PlatformEntry::new(
-                "",
-                Decimal::ZERO,
-                Decimal::ZERO,
-                Currency::CZK,
+            let mut rows = (*entries).clone();
+            let mut key = next_entry_key.borrow_mut();
+            rows.push((
+                *key,
+                PlatformEntry::new("", Decimal::ZERO, Decimal::ZERO, Currency::CZK),
             ));
-            entries.set(new_entries);
+            *key += 1;
+            entries.set(rows);
         })
     };
 
-    // Form submit handler
+    let save = {
+        let busy = busy.clone();
+        let is_saving = is_saving.clone();
+        let on_submit = props.on_submit.clone();
+        Callback::from(move |snapshot| {
+            if busy.replace(true) {
+                return;
+            }
+            is_saving.set(true);
+            let busy = busy.clone();
+            let is_saving = is_saving.clone();
+            on_submit.emit((
+                snapshot,
+                Callback::from(move |_| {
+                    busy.replace(false);
+                    is_saving.set(false);
+                }),
+            ));
+        })
+    };
+
     let on_submit = {
-        let date = date.clone();
         let entries = entries.clone();
         let exchange_rates = exchange_rates.clone();
-        let on_submit_callback = props.on_submit.clone();
         let date_error = date_error.clone();
         let is_fetching_rates = is_fetching_rates.clone();
+        let busy = busy.clone();
         let fetch_error = fetch_error.clone();
         let show_manual = show_manual_rates.clone();
+        let save = save.clone();
         let original_date = props.snapshot.as_ref().map(|snapshot| snapshot.date);
         let lookup_rates = props.lookup_rates;
 
-        Callback::from(move |e: SubmitEvent| {
-            e.prevent_default();
-
-            // Validate
-            if date_error.is_some() {
+        Callback::from(move |event: SubmitEvent| {
+            event.prevent_default();
+            if *busy.borrow() || *show_manual || date_error.is_some() {
                 return;
             }
-
-            // Don't submit if already fetching
-            if *is_fetching_rates {
+            let Some(date) = date else {
                 return;
-            }
-
-            let date_value = *date;
-            let entries_value = (*entries).clone();
-            if original_date == Some(date_value) && !exchange_rates.is_empty() {
-                on_submit_callback.emit(
-                    PortfolioSnapshot::new(date_value, entries_value)
-                        .with_exchange_rates((*exchange_rates).clone()),
-                );
+            };
+            let draft = PortfolioSnapshot::new(
+                date,
+                entries.iter().map(|(_, entry)| entry.clone()).collect(),
+            );
+            if original_date == Some(date) && !exchange_rates.is_empty() {
+                save.emit(draft.with_exchange_rates((*exchange_rates).clone()));
                 return;
             }
             if !lookup_rates {
                 show_manual.set(true);
                 return;
             }
-            let on_submit = on_submit_callback.clone();
-            let is_fetching = is_fetching_rates.clone();
-            let error = fetch_error.clone();
-            let show_manual_form = show_manual.clone();
 
-            // Spawn async task to fetch exchange rates
-            spawn_local(async move {
-                is_fetching.set(true);
-                error.set(None);
+            busy.replace(true);
+            is_fetching_rates.set(true);
+            fetch_error.set(None);
 
-                // Fetch exchange rates
-                match ExchangeRateService::fetch_rates(date_value).await {
-                    Ok(rates) => {
-                        log::info!("Successfully fetched {} exchange rates", rates.len());
-
-                        // Create snapshot with fetched rates
-                        let snapshot = PortfolioSnapshot::new(date_value, entries_value)
-                            .with_exchange_rates(rates);
-
-                        is_fetching.set(false);
-                        on_submit.emit(snapshot);
+            let waiting = Rc::new(Cell::new(true));
+            let timeout = {
+                let waiting = waiting.clone();
+                let busy = busy.clone();
+                let is_fetching_rates = is_fetching_rates.clone();
+                let fetch_error = fetch_error.clone();
+                let show_manual = show_manual.clone();
+                let mounted = mounted.clone();
+                gloo::timers::callback::Timeout::new(RATE_LOOKUP_TIMEOUT_MS, move || {
+                    if waiting.replace(false) && *mounted.borrow() {
+                        busy.replace(false);
+                        is_fetching_rates.set(false);
+                        fetch_error.set(Some("The exchange rate lookup timed out.".to_owned()));
+                        show_manual.set(true);
                     }
-                    Err(e) => {
-                        log::error!("Failed to fetch exchange rates: {}", e);
-                        error.set(Some(format!(
-                            "Could not fetch exchange rates automatically: {}",
-                            e
-                        )));
-                        is_fetching.set(false);
+                })
+            };
 
-                        // Show manual input form instead of immediately submitting
-                        show_manual_form.set(true);
+            let busy = busy.clone();
+            let is_fetching_rates = is_fetching_rates.clone();
+            let fetch_error = fetch_error.clone();
+            let show_manual = show_manual.clone();
+            let save = save.clone();
+            let mounted = mounted.clone();
+            spawn_local(async move {
+                let result = ExchangeRateService::fetch_rates(date).await;
+                drop(timeout);
+                if !waiting.replace(false) || !*mounted.borrow() {
+                    return;
+                }
+                busy.replace(false);
+                is_fetching_rates.set(false);
+                match result {
+                    Ok(rates) => save.emit(draft.with_exchange_rates(rates)),
+                    Err(error) => {
+                        fetch_error.set(Some(format!(
+                            "Could not fetch exchange rates automatically: {error}"
+                        )));
+                        show_manual.set(true);
                     }
                 }
             });
@@ -326,58 +366,44 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
         let manual_rates = manual_rates.clone();
         Callback::from(move |(pair, value): ((Currency, Currency), String)| {
             let mut new_rates = (*manual_rates).clone();
-            if let Some(decimal_value) = Decimal::from_str(&value)
-                .ok()
-                .filter(|rate| *rate > Decimal::ZERO)
-            {
-                new_rates.insert(pair, decimal_value);
-            } else {
-                new_rates.remove(&pair);
-            }
+            new_rates.insert(pair, value);
             manual_rates.set(new_rates);
         })
     };
 
-    // Submit with manual rates
-    let on_submit_with_manual_rates = {
-        let date = date.clone();
+    let save_manual = {
+        let form = form.clone();
         let entries = entries.clone();
+        let date_error = date_error.clone();
         let manual_rates = manual_rates.clone();
-        let on_submit = props.on_submit.clone();
-
-        Callback::from(move |_| {
-            let date_value = *date;
-            let entries_value = (*entries).clone();
-
-            // Create manual exchange rates from the HashMap
-            let rates: Vec<ExchangeRate> = manual_rates
-                .iter()
-                .map(|(&(from, to), &rate)| ExchangeRate::new(date_value, from, to, rate))
-                .collect();
-
-            let snapshot =
-                PortfolioSnapshot::new(date_value, entries_value).with_exchange_rates(rates);
-
-            on_submit.emit(snapshot);
+        Callback::from(move |include_rates: bool| {
+            let Some(date) = date.filter(|_| date_error.is_none()) else {
+                return;
+            };
+            if include_rates && (has_invalid_rate || !has_valid_rate) {
+                return;
+            }
+            if !form
+                .cast::<HtmlFormElement>()
+                .is_some_and(|form| form.report_validity())
+            {
+                return;
+            }
+            let rates = if include_rates {
+                manual_rates
+                    .iter()
+                    .filter_map(|(&(from, to), value)| {
+                        parse_rate(value).map(|rate| ExchangeRate::new(date, from, to, rate))
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
+            let entries = entries.iter().map(|(_, entry)| entry.clone()).collect();
+            save.emit(PortfolioSnapshot::new(date, entries).with_exchange_rates(rates));
         })
     };
-
-    // Skip manual rates (submit without rates)
-    let on_skip_manual_rates = {
-        let date = date.clone();
-        let entries = entries.clone();
-        let on_submit = props.on_submit.clone();
-
-        Callback::from(move |_| {
-            let date_value = *date;
-            let entries_value = (*entries).clone();
-
-            let snapshot =
-                PortfolioSnapshot::new(date_value, entries_value).with_exchange_rates(vec![]);
-
-            on_submit.emit(snapshot);
-        })
-    };
+    let is_busy = *is_saving || *is_fetching_rates;
 
     // Cancel handler
     let on_cancel_click = {
@@ -388,13 +414,8 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     };
 
     html! {
-        <form class="snapshot-form" onsubmit={on_submit}>
-            <div class="card mb-4">
-                <div class="card-header">
-                    <h5 class="mb-0">
-                        {if is_editing { "Edit Snapshot" } else { "Add New Snapshot" }}
-                    </h5>
-                </div>
+        <form ref={form} onsubmit={on_submit}>
+            <fieldset class="card mb-4" disabled={is_busy}>
                 <div class="card-body">
                     // Date input
                     <div class="mb-4">
@@ -407,14 +428,16 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                             class={if date_error.is_some() { "form-control is-invalid" } else { "form-control" }}
                             id="snapshot-date"
                             lang={get_browser_language()}
-                            value={date.format("%Y-%m-%d").to_string()}
+                            value={(*date_text).clone()}
+                            aria-invalid={date_error.as_ref().map(|_| "true")}
+                            aria-describedby={date_error.as_ref().map(|_| "snapshot-date-error")}
                             onchange={on_date_change}
                             required={true}
-                            max={chrono::Local::now().date_naive().format("%Y-%m-%d").to_string()}
+                            max={today.to_string()}
                         />
-                        {if let Some(error) = (*date_error).as_ref() {
+                        {if let Some(error) = date_error.as_ref() {
                             html! {
-                                <div class="invalid-feedback d-block">
+                                <div class="invalid-feedback d-block" id="snapshot-date-error" role="status">
                                     {error}
                                 </div>
                             }
@@ -425,10 +448,11 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
 
                     // Platform entries
                     <div class="mb-3">
-                        <label class="form-label fw-bold">{"Platform Entries"}</label>
-                        {for entries.iter().enumerate().map(|(index, entry)| {
+                        <h2 class="h5">{"Platform entries"}</h2>
+                        {for entries.iter().enumerate().map(|(index, (key, entry))| {
                             html! {
                                 <PlatformEntryRow
+                                    key={key.to_string()}
                                     entry={entry.clone()}
                                     index={index}
                                     on_change={on_entry_change.clone()}
@@ -473,7 +497,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                         {if props.lookup_rates { "Exchange Rate Fetch Failed" } else { "Exchange Rates" }}
                                     </strong>
                                     {fetch_error.as_ref().map(|error| html! {
-                                        <p class="mb-2 mt-2"><small>{error}</small></p>
+                                        <p class="mb-2 mt-2" role="status"><small>{error}</small></p>
                                     }).unwrap_or_default()}
                                     <p class="mb-3">
                                         <small>
@@ -492,9 +516,11 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 <div class="row g-3 mb-3">
                                     {for required_pairs.iter().map(|(from, to)| {
                                         let pair = (*from, *to);
-                                        let current_rate = manual_rates.get(&pair).map(ToString::to_string).unwrap_or_default();
+                                        let current_rate = manual_rates.get(&pair).cloned().unwrap_or_default();
+                                        let invalid = !current_rate.trim().is_empty() && parse_rate(&current_rate).is_none();
                                         let avg_rate = average_rates.get(&pair);
                                         let input_id = format!("manual-{}-{}", from.code(), to.code());
+                                        let error_id = format!("{input_id}-error");
 
                                         let on_change = {
                                             let on_manual_rate_change = on_manual_rate_change.clone();
@@ -511,14 +537,18 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                                     {format!("{} → {} Rate", from.code(), to.code())}
                                                 </label>
                                                 <input
-                                                    type="number"
-                                                    step="any"
-                                                    min="0"
-                                                    class="form-control"
+                                                    type="text"
+                                                    inputmode="decimal"
+                                                    class={classes!("form-control", invalid.then_some("is-invalid"))}
                                                     id={input_id}
                                                     value={current_rate}
                                                     oninput={on_change}
+                                                    aria-invalid={invalid.then_some("true")}
+                                                    aria-describedby={invalid.then_some(error_id.clone())}
                                                 />
+                                                if invalid {
+                                                    <div class="invalid-feedback" id={error_id}>{"Enter a positive rate using a decimal point, or clear this field."}</div>
+                                                }
                                                 <small class="form-text text-muted">
                                                     {if let Some(&avg) = avg_rate {
                                                         format!("Average from existing: {:.4}", avg)
@@ -536,9 +566,9 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 <div class="d-flex flex-wrap gap-2">
                                     <button
                                         type="button"
-                                        class="btn btn-sm btn-success"
-                                        onclick={on_submit_with_manual_rates}
-                                        disabled={date_error.is_some() || manual_rates.is_empty() || entries.iter().any(|entry| entry.platform.is_empty())}
+                                        class="btn btn-sm btn-primary"
+                                        onclick={save_manual.reform(|_| true)}
+                                        disabled={date_error.is_some() || has_invalid_rate || !has_valid_rate || entries.iter().any(|(_, entry)| entry.platform.is_empty())}
                                     >
                                         <i class="bi bi-check-circle me-1"></i>
                                         {"Save with These Rates"}
@@ -546,8 +576,8 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                     <button
                                         type="button"
                                         class="btn btn-sm btn-outline-secondary"
-                                        onclick={on_skip_manual_rates}
-                                        disabled={date_error.is_some() || entries.iter().any(|entry| entry.platform.is_empty())}
+                                        onclick={save_manual.reform(|_| false)}
+                                        disabled={date_error.is_some() || entries.iter().any(|(_, entry)| entry.platform.is_empty())}
                                     >
                                         {"Skip & Save Without Rates"}
                                     </button>
@@ -574,36 +604,18 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                 // Form actions
                 <div class="card-footer">
                     <div class="d-flex flex-wrap gap-2 justify-content-end">
-                        <button
-                            type="button"
-                            class="btn btn-secondary"
-                            onclick={on_cancel_click}
-                        >
-                            {"Cancel"}
-                        </button>
-                        <button
-                            type="submit"
-                            class="btn btn-primary"
-                            disabled={date_error.is_some() || *is_fetching_rates}
-                        >
-                            {if *is_fetching_rates {
-                                html! {
-                                    <>
-                                        <span class="spinner-border spinner-border-sm me-2" role="status">
-                                            <span class="visually-hidden">{"Loading..."}</span>
-                                        </span>
-                                        {"Fetching rates..."}
-                                    </>
-                                }
-                            } else if is_editing {
-                                html! { "Update Snapshot" }
-                            } else {
-                                html! { "Save Snapshot" }
-                            }}
-                        </button>
+                        <button type="button" class="btn btn-secondary" onclick={on_cancel_click}>{"Cancel"}</button>
+                        if !*show_manual_rates {
+                            <button type="submit" class="btn btn-primary" disabled={date_error.is_some()}>
+                                {if is_editing { "Update Snapshot" } else { "Save Snapshot" }}
+                            </button>
+                        }
                     </div>
                 </div>
-            </div>
+            </fieldset>
+            if *is_saving {
+                <p class="text-body-secondary" role="status">{"Saving snapshot…"}</p>
+            }
         </form>
     }
 }

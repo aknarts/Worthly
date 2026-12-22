@@ -3,7 +3,7 @@ use wasm_bindgen::{closure::Closure, JsValue};
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::Chart;
+use super::chart_js::{Chart, ChartPalette};
 use crate::{hooks::Theme, services::backend::DividendPoint};
 
 #[derive(Clone, Properties, PartialEq)]
@@ -92,10 +92,7 @@ fn render_chart(
     props: &DividendChartProps,
     tooltip: &JsValue,
 ) -> Option<Chart> {
-    let (text_color, grid, bar_color) = match props.theme {
-        Theme::Light => ("#495057", "#dee2e6", "#0f766e"),
-        Theme::Dark => ("#ced4da", "#414952", "#50bfb0"),
-    };
+    let palette = ChartPalette::for_theme(props.theme);
     let labels: Vec<_> = props
         .points
         .iter()
@@ -115,11 +112,11 @@ fn render_chart(
         .ok()?;
     let amount_axis = json!({
         "beginAtZero": true,
-        "ticks": {"color": text_color, "maxTicksLimit": 6},
-        "grid": {"color": grid}
+        "ticks": {"color": palette.text, "maxTicksLimit": 6},
+        "grid": {"color": palette.grid}
     });
     let category_axis = json!({
-        "ticks": {"color": text_color, "maxRotation": 0, "autoSkip": !props.horizontal},
+        "ticks": {"color": palette.text, "maxRotation": 0, "autoSkip": !props.horizontal},
         "grid": {"display": false}
     });
     let (index_axis, x, y) = if props.horizontal {
@@ -134,7 +131,7 @@ fn render_chart(
                 "labels": labels,
                 "datasets": [{
                     "data": values,
-                    "backgroundColor": bar_color,
+                    "backgroundColor": palette.income,
                     "borderRadius": 3,
                     "maxBarThickness": if props.horizontal { 18 } else { 42 }
                 }]

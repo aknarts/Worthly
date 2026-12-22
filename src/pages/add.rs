@@ -28,18 +28,23 @@ pub fn add() -> Html {
         let error = error.clone();
         let navigator = navigator.clone();
 
-        Callback::from(move |snapshot: PortfolioSnapshot| {
-            error.set(None);
-            let error = error.clone();
-            let navigator = navigator.clone();
-            change.emit((
-                SnapshotChange::Add(snapshot),
-                Callback::from(move |result| match result {
-                    Ok(()) => navigator.push(&Route::Snapshots),
-                    Err(message) => error.set(Some(message)),
-                }),
-            ));
-        })
+        Callback::from(
+            move |(snapshot, complete): (PortfolioSnapshot, Callback<()>)| {
+                error.set(None);
+                let error = error.clone();
+                let navigator = navigator.clone();
+                change.emit((
+                    SnapshotChange::Add(snapshot),
+                    Callback::from(move |result| match result {
+                        Ok(()) => navigator.push(&Route::Snapshots),
+                        Err(message) => {
+                            error.set(Some(message));
+                            complete.emit(());
+                        }
+                    }),
+                ));
+            },
+        )
     };
 
     // Handle cancel
@@ -57,7 +62,7 @@ pub fn add() -> Html {
         <div class="container mt-4">
             <div class="row justify-content-center">
                 <div class="col-lg-10">
-                    <h2 class="mb-4">{"Add New Portfolio Snapshot"}</h2>
+                    <h1 class="h2 mb-4">{"Add New Portfolio Snapshot"}</h1>
 
                     // Error message
                     {if let Some(err) = (*error).as_ref() {
