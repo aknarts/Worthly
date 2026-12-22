@@ -196,7 +196,7 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
                 <p class="text-body-secondary">{format!("No earnings recorded in {currency}.")}</p>
             } else {
                 {period_summary(&history, &summary, currency, assumptions)}
-                <section aria-labelledby="earnings-history">
+                <section>
                     <h2 class="h5" id="earnings-history">{"Monthly history"}</h2>
                     <div class="table-responsive position-relative" tabindex="0" role="region"
                         aria-labelledby="earnings-history">
@@ -267,7 +267,7 @@ pub fn dashboard_earnings(props: &DashboardEarningsProps) -> Html {
                             if summary.months == 0 {
                                 <p class="text-body-secondary">{format!("No earnings recorded in {currency}.")}</p>
                             } else {
-                                <dl class="dashboard-summary row g-3 border-top border-bottom py-3 mt-0 mb-2">
+                                <dl class="dashboard-summary earnings-summary border-top border-bottom mb-2">
                                     {metric("Latest net pay", amount(latest.map(|(_, value)| value), currency),
                                         latest.map(|(month, _)| month_label(month)).unwrap_or_default())}
                                     {metric("Average monthly net pay", amount(summary.net.average(), currency),
@@ -429,7 +429,7 @@ fn period_summary(
     html! {
         <section class="mb-4" aria-label="Period summary">
             <p class="small text-body-secondary mb-2">{coverage(history, summary.months)}</p>
-            <dl class="dashboard-summary row g-3 py-3 border-top border-bottom my-0">
+            <dl class="dashboard-summary earnings-summary border-top border-bottom mb-0">
                 {average("Average monthly gross pay", &summary.gross, currency)}
                 {average("Average monthly net pay", &summary.net, currency)}
                 {average("Average net ESPP", &summary.espp, currency)}
@@ -506,7 +506,7 @@ fn contractor_metric(
 
 fn metric(label: &str, value: String, detail: String) -> Html {
     html! {
-        <div class="col-6 col-lg-3">
+        <div>
             <dt class="text-body-secondary fw-medium">{label}</dt>
             <dd class="dashboard-metric mb-1">{value}</dd>
             <dd class="small text-body-secondary mb-0">{detail}</dd>
