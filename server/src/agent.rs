@@ -8,7 +8,25 @@ use std::{
     path::Path,
 };
 
+use crate::portfolio::earnings::{EarningsEntry, EarningsRecord};
+
 pub const TOKEN_FILE_ENV: &str = "WORTHLY_MCP_TOKEN_FILE";
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct EarningsRecords {
+    pub records: Vec<EarningsRecord>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReplaceEarnings {
+    /// Stable payroll record ID from list_earnings.
+    pub id: String,
+    /// Current record revision from list_earnings.
+    pub revision: String,
+    /// Complete replacement. Omitted amounts are saved as unknown.
+    pub entry: EarningsEntry,
+}
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

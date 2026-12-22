@@ -109,8 +109,13 @@ On another machine, set `WORTHLY_MCP_API_ORIGIN` to the private HTTPS origin tha
 | `get_dividend_summary` | Read the CZK dividend chart totals, timeline, top tickers, and missing-rate counts. |
 | `record_cash_flows` | Append up to 500 signed deposits or withdrawals in one transaction. |
 | `list_cash_flows` | Read input money and withdrawals effective between two snapshot dates, with uncertain same-day timing flagged. |
+| `list_earnings` | Read monthly payroll records newest first, including each record's ID and revision. |
+| `create_earnings` | Add one payroll record for a month and currency. |
+| `replace_earnings` | Replace a complete payroll record using its ID and current revision. |
 
 Supply amounts and rates as decimal strings. A valuation is matched by account ID and currency. Omitted values and exchange-rate pairs keep their stored values. A newly added valuation can leave one of its amounts unknown. If an existing snapshot changed since you read it, fetch the new revision and reconcile before saving. Repeating a save whose supplied values are already present returns the current revision without rewriting the snapshot.
+
+Payroll tools use the same records as the **Earnings** page. Set `period` to the first day of the payroll month in `YYYY-MM-DD` and use the original currency (CZK, EUR, or USD). Use decimal strings for amounts, including `"0"` for known zero. Omit unknown amounts or set them to `null`. Creation rejects an existing month and currency. To edit, pass the `id` and current `revision` from `list_earnings` with the full replacement `entry`. Omitted amounts become unknown. Creation and replacement require a write credential.
 
 For each dividend, pass the payment date, ticker, account ID from `list_platforms`, gross amount, and payment currency. Use exact decimal strings and the original currency codes for both amount and withholding. Omit both tax fields when withholding is unknown. To record known zero withholding, supply `"0"` and its currency.
 
