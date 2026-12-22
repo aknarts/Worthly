@@ -4,7 +4,7 @@ use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::Chart;
+use super::chart_js::{Chart, ChartPalette};
 use crate::{hooks::Theme, models::Currency};
 
 #[derive(Clone, PartialEq)]
@@ -58,10 +58,7 @@ pub fn earnings_chart(props: &EarningsChartProps) -> Html {
 }
 
 fn render(canvas: &HtmlCanvasElement, props: &EarningsChartProps) -> Option<Chart> {
-    let (text, grid, net_color, transfer_color) = match props.theme {
-        Theme::Light => ("#495057", "#dee2e6", "#0f766e", "#31599f"),
-        Theme::Dark => ("#ced4da", "#414952", "#50bfb0", "#8eafff"),
-    };
+    let palette = ChartPalette::for_theme(props.theme);
     let amounts = |value: fn(&EarningsPoint) -> Option<Decimal>| {
         props
             .points
@@ -74,21 +71,21 @@ fn render(canvas: &HtmlCanvasElement, props: &EarningsChartProps) -> Option<Char
         "data": {
             "labels": props.points.iter().map(|point| &point.month).collect::<Vec<_>>(),
             "datasets": [
-                { "label": "Net pay", "data": amounts(|point| point.net), "borderColor": net_color,
-                    "backgroundColor": net_color, "spanGaps": false, "pointRadius": 3 },
-                { "label": "Bank transfer", "data": amounts(|point| point.transfer), "borderColor": transfer_color,
-                    "backgroundColor": transfer_color, "borderDash": [5, 3], "spanGaps": false, "pointRadius": 3 }
+                { "label": "Net pay", "data": amounts(|point| point.net), "borderColor": palette.income,
+                    "backgroundColor": palette.income, "spanGaps": false, "pointRadius": 3 },
+                { "label": "Bank transfer", "data": amounts(|point| point.transfer), "borderColor": palette.transfer,
+                    "backgroundColor": palette.transfer, "borderDash": [5, 3], "spanGaps": false, "pointRadius": 3 }
             ]
         },
         "options": {
             "responsive": true,
             "maintainAspectRatio": false,
             "animation": false,
-            "plugins": { "legend": { "labels": { "color": text } } },
+            "plugins": { "legend": { "labels": { "color": palette.text } } },
             "scales": {
-                "x": { "ticks": { "color": text }, "grid": { "display": false } },
-                "y": { "ticks": { "color": text }, "grid": { "color": grid },
-                    "title": { "display": true, "text": props.currency.code(), "color": text } }
+                "x": { "ticks": { "color": palette.text }, "grid": { "display": false } },
+                "y": { "ticks": { "color": palette.text }, "grid": { "color": palette.grid },
+                    "title": { "display": true, "text": props.currency.code(), "color": palette.text } }
             }
         }
     });

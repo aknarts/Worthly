@@ -566,7 +566,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                 <div class="d-flex flex-wrap gap-2">
                                     <button
                                         type="button"
-                                        class="btn btn-sm btn-success"
+                                        class="btn btn-sm btn-primary"
                                         onclick={save_manual.reform(|_| true)}
                                         disabled={date_error.is_some() || has_invalid_rate || !has_valid_rate || entries.iter().any(|(_, entry)| entry.platform.is_empty())}
                                     >

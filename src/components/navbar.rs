@@ -46,7 +46,7 @@ pub fn navbar(props: &NavbarProps) -> Html {
         Callback::from(move |_| expanded.set(!*expanded))
     };
     html! {
-        <nav class="navbar navbar-expand-lg navbar-dark app-navbar" aria-label="Main navigation">
+        <nav class="navbar navbar-expand-lg app-navbar" aria-label="Main navigation">
             <div class="container-fluid">
                 <Link<Route> to={Route::Home} classes="navbar-brand">
                     {"Worthly"}
@@ -70,15 +70,15 @@ pub fn navbar(props: &NavbarProps) -> Html {
                     <ul class="navbar-nav">
                         <li class="nav-item">
                             <ThemeToggle theme={props.theme} on_toggle={props.on_toggle_theme.clone()}
-                                classes={classes!("btn", "btn-sm", "btn-outline-light", "me-2")} />
+                                classes={classes!("btn", "btn-sm", "btn-outline-secondary", "me-2")} />
                         </li>
                         <li class="nav-item">
-                            <span class="nav-link text-light" role="status">
+                            <span class="nav-link text-body-secondary" role="status">
                                 <small>{props.status}</small>
                             </span>
                         </li>
                         <li class="nav-item">
-                            <button type="button" class="btn btn-sm btn-outline-light" onclick={props.on_session_action.clone()}>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick={props.on_session_action.clone()}>
                                 {props.action}
                             </button>
                         </li>

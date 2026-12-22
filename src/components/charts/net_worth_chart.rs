@@ -2,7 +2,7 @@ use rust_decimal::prelude::ToPrimitive;
 use serde_json::json;
 use yew::prelude::*;
 
-use super::portfolio_chart::PortfolioChart;
+use super::{chart_js::ChartPalette, portfolio_chart::PortfolioChart};
 use crate::{
     hooks::Theme,
     models::{Currency, StoredSnapshot},
@@ -31,10 +31,7 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
         })
         .collect::<Vec<_>>();
 
-    let (text, grid, line, fill) = match props.theme {
-        Theme::Light => ("#495057", "#dee2e6", "#0f766e", "rgba(15, 118, 110, 0.13)"),
-        Theme::Dark => ("#ced4da", "#414952", "#50bfb0", "rgba(80, 191, 176, 0.15)"),
-    };
+    let palette = ChartPalette::for_theme(props.theme);
     let config = json!({
         "type": "line",
         "data": {
@@ -42,8 +39,9 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
             "datasets": [{
                 "label": format!("Net Worth ({})", props.currency.symbol()),
                 "data": points.iter().map(|(_, amount)| amount.and_then(|amount| amount.to_f64())).collect::<Vec<_>>(),
-                "borderColor": line,
-                "backgroundColor": fill,
+                "borderColor": palette.net_worth,
+                "backgroundColor": palette.net_worth_fill,
+                "pointBackgroundColor": palette.net_worth,
                 "tension": 0.1,
                 "fill": true
             }]
@@ -52,10 +50,10 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
             "responsive": true,
             "maintainAspectRatio": false,
             "animation": false,
-            "plugins": { "legend": { "labels": { "color": text } } },
+            "plugins": { "legend": { "labels": { "color": palette.text } } },
             "scales": {
-                "x": { "ticks": { "color": text }, "grid": { "color": grid } },
-                "y": { "beginAtZero": false, "ticks": { "color": text }, "grid": { "color": grid } }
+                "x": { "ticks": { "color": palette.text }, "grid": { "color": palette.grid } },
+                "y": { "beginAtZero": false, "ticks": { "color": palette.text }, "grid": { "color": palette.grid } }
             }
         }
     });

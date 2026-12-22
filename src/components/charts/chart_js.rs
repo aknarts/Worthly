@@ -1,5 +1,52 @@
 use wasm_bindgen::{JsCast, JsValue};
 
+use crate::hooks::Theme;
+
+/// Chart.js draws to canvas, so it needs resolved colors for the active theme.
+pub(super) struct ChartPalette {
+    pub text: &'static str,
+    pub grid: &'static str,
+    pub surface: &'static str,
+    pub net_worth: &'static str,
+    pub net_worth_fill: &'static str,
+    pub income: &'static str,
+    pub transfer: &'static str,
+    pub allocation: [&'static str; 10],
+}
+
+impl ChartPalette {
+    pub fn for_theme(theme: Theme) -> Self {
+        match theme {
+            Theme::Light => Self {
+                text: "#485c74",
+                grid: "#d3deeb",
+                surface: "#ffffff",
+                net_worth: "#285cae",
+                net_worth_fill: "rgba(60, 111, 195, 0.13)",
+                income: "#14766d",
+                transfer: "#7950a0",
+                allocation: [
+                    "#2b5ba7", "#a16a17", "#187d76", "#8a529e", "#a84f46", "#557349", "#56748c",
+                    "#985479", "#6461a7", "#82623c",
+                ],
+            },
+            Theme::Dark => Self {
+                text: "#abbcd2",
+                grid: "#354962",
+                surface: "#182537",
+                net_worth: "#8ab6ff",
+                net_worth_fill: "rgba(109, 158, 240, 0.17)",
+                income: "#63c8b7",
+                transfer: "#d1a2ed",
+                allocation: [
+                    "#84adf4", "#e4b46c", "#65c3b9", "#c99adb", "#e49987", "#a8c88e", "#8aa9bf",
+                    "#d497b8", "#a7a4e8", "#c6a581",
+                ],
+            },
+        }
+    }
+}
+
 /// Wrapper around a Chart.js chart instance
 pub struct Chart {
     instance: JsValue,

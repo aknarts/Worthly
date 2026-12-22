@@ -378,10 +378,10 @@ pub fn platforms() -> Html {
                                                 };
 
                                                 let asset = html! {
-                                                    <span class="badge text-wrap bg-secondary">{platform.asset_type.to_string()}</span>
+                                                    <span class="badge text-wrap badge-neutral">{platform.asset_type.to_string()}</span>
                                                 };
                                                 let status = html! {
-                                                    <span class={classes!("badge", if platform.active { "bg-success" } else { "bg-secondary" })}>
+                                                    <span class={classes!("badge", if platform.active { "badge-success" } else { "badge-neutral" })}>
                                                         {if platform.active { "Active" } else { "Inactive" }}
                                                     </span>
                                                 };
