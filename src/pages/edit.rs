@@ -27,9 +27,10 @@ pub fn edit(props: &EditProps) -> Html {
     if stored_snapshot.is_none() {
         return html! {
             <div class="container mt-4">
-                <div class="alert alert-danger">
+                <h1 class="h2 mb-4">{"Snapshot not found"}</h1>
+                <div class="alert alert-danger" role="alert">
                     <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                    {"Snapshot not found. It may have been deleted."}
+                    {"It may have been deleted."}
                 </div>
                 <button
                     type="button"
@@ -65,18 +66,23 @@ pub fn edit(props: &EditProps) -> Html {
         let navigator = navigator.clone();
         let snapshot_id = snapshot_id.clone();
 
-        Callback::from(move |snapshot: PortfolioSnapshot| {
-            error.set(None);
-            let error = error.clone();
-            let navigator = navigator.clone();
-            change.emit((
-                SnapshotChange::Update(snapshot_id.clone(), snapshot),
-                Callback::from(move |result| match result {
-                    Ok(()) => navigator.push(&Route::Snapshots),
-                    Err(message) => error.set(Some(message)),
-                }),
-            ));
-        })
+        Callback::from(
+            move |(snapshot, complete): (PortfolioSnapshot, Callback<()>)| {
+                error.set(None);
+                let error = error.clone();
+                let navigator = navigator.clone();
+                change.emit((
+                    SnapshotChange::Update(snapshot_id.clone(), snapshot),
+                    Callback::from(move |result| match result {
+                        Ok(()) => navigator.push(&Route::Snapshots),
+                        Err(message) => {
+                            error.set(Some(message));
+                            complete.emit(());
+                        }
+                    }),
+                ));
+            },
+        )
     };
 
     // Handle cancel
@@ -99,7 +105,7 @@ pub fn edit(props: &EditProps) -> Html {
         <div class="container mt-4">
             <div class="row justify-content-center">
                 <div class="col-lg-10">
-                    <h2 class="mb-4">{"Edit Portfolio Snapshot"}</h2>
+                    <h1 class="h2 mb-4">{"Edit Portfolio Snapshot"}</h1>
 
                     // Error message
                     {if let Some(err) = (*error).as_ref() {
