@@ -195,7 +195,6 @@ pub fn platforms() -> Html {
             {if let Some(error) = &platforms_handle.error {
                 html! {
                     <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
                         {error}
                         <button
                             type="button"
@@ -300,7 +299,6 @@ pub fn platforms() -> Html {
                                 </div>
                                 <div class="d-flex flex-wrap gap-2 mt-3">
                                     <button type="submit" class="btn btn-primary">
-                                        <i class="bi bi-check-circle me-2"></i>
                                         {if editing.is_some() { "Update Platform" } else { "Add Platform" }}
                                     </button>
                                     <button

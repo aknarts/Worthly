@@ -3,7 +3,9 @@ use wasm_bindgen::{closure::Closure, JsValue};
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::{use_chart_library, Chart, ChartLibrary, ChartLoading, ChartPalette};
+use super::chart_js::{
+    use_chart_library, Chart, ChartData, ChartLibrary, ChartLoading, ChartPalette,
+};
 use crate::{hooks::Theme, services::backend::DividendPoint};
 
 #[derive(Clone, Properties, PartialEq)]
@@ -66,15 +68,15 @@ pub fn dividend_chart(props: &DividendChartProps) -> Html {
                 <div class={classes!("dividend-chart", unavailable.then_some("d-none"))}>
                     if library == ChartLibrary::Loading {
                         <ChartLoading />
+                    } else if library == ChartLibrary::Ready {
+                        <canvas ref={canvas} role="img"
+                            aria-label={format!("{} in {}", props.title, props.currency)} />
                     }
-                    <canvas ref={canvas} role="img" aria-hidden={(library == ChartLibrary::Loading).to_string()}
-                        aria-label={format!("{} in {}", props.title, props.currency)} />
                 </div>
                 if unavailable {
                     <p class="text-body-secondary mb-2" role="status">{"Chart unavailable. The values are available below."}</p>
                 }
-                <details class="mt-2">
-                    <summary class="small">{format!("View {} data", props.group_label.to_ascii_lowercase())}</summary>
+                <ChartData label={format!("View {} data", props.group_label.to_ascii_lowercase())} show_fallback={unavailable}>
                     <table class="table table-sm mb-0 mt-2">
                         <thead>
                             <tr>
@@ -86,12 +88,12 @@ pub fn dividend_chart(props: &DividendChartProps) -> Html {
                             {for props.points.iter().map(|point| html! {
                                 <tr>
                                     <th scope="row" class="fw-normal text-break">{&point.label}</th>
-                                    <td class="text-end text-nowrap">{point.amount.as_deref().unwrap_or("Unavailable")}</td>
+                                    <td class="text-end text-break">{point.amount.as_deref().unwrap_or("Unavailable")}</td>
                                 </tr>
                             })}
                         </tbody>
                     </table>
-                </details>
+                </ChartData>
             </div>
         </section>
     }

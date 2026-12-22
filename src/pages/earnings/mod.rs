@@ -5,8 +5,9 @@ use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
-use web_sys::HtmlSelectElement;
+use web_sys::{Element, HtmlElement, HtmlSelectElement};
 use yew::prelude::*;
 use yew_router::prelude::*;
 
@@ -61,14 +62,27 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
     let year_choice = use_state(|| None::<i32>);
     let editor = use_state(|| None::<Editor>);
     let notice = use_state(|| None::<&'static str>);
-    let form_anchor = use_node_ref();
+    let form_heading = use_node_ref();
+    let add_month = use_node_ref();
+    let editor_trigger = use_mut_ref(|| None::<HtmlElement>);
     {
-        let form_anchor = form_anchor.clone();
+        let form_heading = form_heading.clone();
+        let add_month = add_month.clone();
+        let editor_trigger = editor_trigger.clone();
         use_effect_with(editor.is_some(), move |open| {
-            if *open {
-                if let Some(element) = form_anchor.cast::<web_sys::Element>() {
-                    element.scroll_into_view();
-                }
+            let target = if *open {
+                form_heading.cast::<HtmlElement>()
+            } else {
+                editor_trigger.borrow_mut().take().and_then(|trigger| {
+                    if trigger.is_connected() {
+                        Some(trigger)
+                    } else {
+                        add_month.cast::<HtmlElement>()
+                    }
+                })
+            };
+            if let Some(target) = target {
+                let _ = target.focus();
             }
         });
     }
@@ -103,7 +117,11 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
     let open_editor = {
         let editor = editor.clone();
         let notice = notice.clone();
-        Callback::from(move |new_editor| {
+        Callback::from(move |(new_editor, event): (Editor, MouseEvent)| {
+            *editor_trigger.borrow_mut() = event
+                .target_dyn_into::<Element>()
+                .and_then(|target| target.closest("button").ok().flatten())
+                .and_then(|button| button.dyn_into::<HtmlElement>().ok());
             notice.set(None);
             editor.set(Some(new_editor));
         })
@@ -150,7 +168,7 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
                 .unwrap_or_default();
             html! {
                 <EntryForm {key} original={original.as_deref().cloned()} {currency} {on_save}
-                    on_cancel={cancel.clone()} on_expired={props.on_expired.clone()} />
+                    heading_ref={form_heading.clone()} on_cancel={cancel.clone()} on_expired={props.on_expired.clone()} />
             }
         }
         Some(Editor::Contractor) => {
@@ -170,7 +188,7 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
             };
             html! {
                 <SettingsForm original={earnings.contractor.clone()} {on_save}
-                    on_cancel={cancel.clone()} on_expired={props.on_expired.clone()} />
+                    heading_ref={form_heading.clone()} on_cancel={cancel.clone()} on_expired={props.on_expired.clone()} />
             }
         }
         None => Html::default(),
@@ -182,15 +200,15 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
                 <h1 class="mb-0">{"Earnings"}</h1>
                 <div class="d-flex gap-2 flex-wrap">
                     <button class="btn btn-outline-secondary" type="button" disabled={editor.is_some()}
-                        onclick={open_editor.reform(|_| Editor::Contractor)}>{"Contractor assumptions"}</button>
-                    <button class="btn btn-primary" type="button" disabled={editor.is_some()}
-                        onclick={open_editor.reform(|_| Editor::Entry(None))}>{"Add month"}</button>
+                        onclick={open_editor.reform(|event| (Editor::Contractor, event))}>{"Contractor assumptions"}</button>
+                    <button class="btn btn-primary" type="button" disabled={editor.is_some()} ref={add_month}
+                        onclick={open_editor.reform(|event| (Editor::Entry(None), event))}>{"Add month"}</button>
                 </div>
             </header>
             if let Some(message) = *notice {
                 <p class="alert alert-success" role="status">{message}</p>
             }
-            <div ref={form_anchor}>{form}</div>
+            {form}
             {filters}
             if summary.months == 0 {
                 <p class="text-body-secondary">{format!("No earnings recorded in {currency}.")}</p>
@@ -545,14 +563,14 @@ fn history_row(
     record: &EarningsRecord,
     assumptions: Option<&ContractorAssumptions>,
     editing: bool,
-    open_editor: &Callback<Editor>,
+    open_editor: &Callback<(Editor, MouseEvent)>,
 ) -> Html {
     let entry = &record.entry;
     let a = &entry.amounts;
     let currency = entry.currency;
     let edit = {
         let record = Box::new(record.clone());
-        open_editor.reform(move |_| Editor::Entry(Some(record.clone())))
+        open_editor.reform(move |event| (Editor::Entry(Some(record.clone())), event))
     };
     let month = month_label(entry.period);
     let (benefit, estimated) = espp_benefit(a, assumptions);
@@ -561,7 +579,7 @@ fn history_row(
         .map(format_date_locale)
         .unwrap_or_else(|| "—".into());
     html! {
-        <tr>
+        <tr key={record.id.clone()}>
             <th scope="row">
                 <details>
                     <summary class="text-nowrap">{month.clone()}</summary>

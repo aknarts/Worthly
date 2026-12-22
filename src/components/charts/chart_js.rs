@@ -2,6 +2,7 @@ use std::{cell::Cell, rc::Rc};
 
 use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
+use web_sys::HtmlElement;
 use yew::prelude::*;
 
 use crate::hooks::Theme;
@@ -23,6 +24,7 @@ pub(super) enum ChartLibrary {
 struct ChartLibraryContext {
     status: ChartLibrary,
     request: Callback<()>,
+    retry: Callback<()>,
 }
 
 #[derive(Properties, PartialEq)]
@@ -34,12 +36,21 @@ pub(crate) struct ChartLibraryProviderProps {
 pub(crate) fn chart_library_provider(props: &ChartLibraryProviderProps) -> Html {
     let status = use_state_eq(|| ChartLibrary::Loading);
     let needed = use_state_eq(|| false);
+    let attempt = use_state_eq(|| 0u32);
     let request = {
         let needed = needed.setter();
         use_callback((), move |_, _| needed.set(true))
     };
+    let retry = {
+        let status = status.setter();
+        let attempt = attempt.clone();
+        use_callback(*attempt, move |(), previous| {
+            status.set(ChartLibrary::Loading);
+            attempt.set(previous.wrapping_add(1));
+        })
+    };
     let setter = status.setter();
-    use_effect_with(*needed, move |needed| {
+    use_effect_with((*needed, *attempt), move |(needed, _)| {
         let cancelled = Rc::new(Cell::new(false));
         if *needed {
             let cancelled = cancelled.clone();
@@ -58,11 +69,51 @@ pub(crate) fn chart_library_provider(props: &ChartLibraryProviderProps) -> Html 
     let context = ChartLibraryContext {
         status: *status,
         request,
+        retry,
     };
     html! {
         <ContextProvider<ChartLibraryContext> {context}>
             {props.children.clone()}
         </ContextProvider<ChartLibraryContext>>
+    }
+}
+
+#[function_component(ChartRecovery)]
+pub(crate) fn chart_recovery() -> Html {
+    let context = use_context::<ChartLibraryContext>().expect("chart library provider");
+    let retried = use_state_eq(|| false);
+    let notice = use_node_ref();
+    {
+        let notice = notice.clone();
+        use_effect_with((*retried, context.status), move |(retried, status)| {
+            if *retried && *status == ChartLibrary::Loading {
+                if let Some(notice) = notice.cast::<HtmlElement>() {
+                    let _ = notice.focus();
+                }
+            }
+        });
+    }
+
+    if context.status != ChartLibrary::Unavailable && !*retried {
+        return Html::default();
+    }
+
+    let message = match context.status {
+        ChartLibrary::Loading => "Retrying charts…",
+        ChartLibrary::Ready => "Charts loaded.",
+        ChartLibrary::Unavailable => "Charts could not load. The data tables are still available.",
+    };
+    let retry = move |_| {
+        retried.set(true);
+        context.retry.emit(());
+    };
+    html! {
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <p class="small text-body-secondary mb-0" role="status" tabindex="-1" ref={notice}>{message}</p>
+            if context.status == ChartLibrary::Unavailable {
+                <button class="btn btn-sm btn-outline-secondary" type="button" onclick={retry}>{"Retry charts"}</button>
+            }
+        </div>
     }
 }
 
@@ -83,6 +134,34 @@ pub(super) fn chart_loading() -> Html {
         <p class="position-absolute top-50 start-50 translate-middle small text-body-secondary mb-0" role="status">
             {"Loading chart…"}
         </p>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+pub(super) struct ChartDataProps {
+    pub label: String,
+    pub show_fallback: bool,
+    pub children: Children,
+}
+
+#[function_component(ChartData)]
+pub(super) fn chart_data(props: &ChartDataProps) -> Html {
+    let details = use_node_ref();
+    {
+        let details = details.clone();
+        use_effect_with(props.show_fallback, move |show| {
+            if *show {
+                if let Some(details) = details.cast::<HtmlElement>() {
+                    let _ = details.set_attribute("open", "");
+                }
+            }
+        });
+    }
+    html! {
+        <details class="chart-data mt-2" ref={details}>
+            <summary class="small">{&props.label}</summary>
+            {props.children.clone()}
+        </details>
     }
 }
 
@@ -141,7 +220,7 @@ impl Chart {
     /// Returns None if Chart.js is not loaded
     pub fn new(ctx: &JsValue, config: &JsValue) -> Option<Self> {
         let chart_class =
-            js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("Chart")).ok()?;
+            js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("WorthlyChart")).ok()?;
 
         // Check if Chart is actually a constructor
         if chart_class.is_undefined() || chart_class.is_null() {

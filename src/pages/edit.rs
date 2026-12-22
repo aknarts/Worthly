@@ -31,7 +31,6 @@ pub fn edit(props: &EditProps) -> Html {
             <div class="container mt-4">
                 <h1 class="h2 mb-4">{"Snapshot not found"}</h1>
                 <div class="alert alert-danger" role="alert">
-                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
                     {"It may have been deleted."}
                 </div>
                 <button
@@ -39,7 +38,6 @@ pub fn edit(props: &EditProps) -> Html {
                     class="btn btn-secondary"
                     onclick={Callback::from(move |_| navigator.push(&Route::Snapshots))}
                 >
-                    <i class="bi bi-arrow-left me-2"></i>
                     {"Back to Snapshots"}
                 </button>
             </div>
@@ -114,7 +112,6 @@ pub fn edit(props: &EditProps) -> Html {
                     {if let Some(err) = (*error).as_ref() {
                         html! {
                             <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                                <i class="bi bi-exclamation-triangle-fill me-2"></i>
                                 {err}
                                 <button
                                     type="button"

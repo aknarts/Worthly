@@ -2,9 +2,9 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 use std::{cell::Cell, rc::Rc};
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
-use web_sys::{HtmlFormElement, HtmlInputElement};
+use web_sys::{HtmlElement, HtmlFormElement, HtmlInputElement};
 use yew::prelude::*;
 
 use crate::components::forms::PlatformEntryRow;
@@ -163,6 +163,26 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
         Some(_) => None,
     };
     let form = use_node_ref();
+    let platform_to_focus = use_mut_ref(|| None::<usize>);
+    {
+        let form = form.clone();
+        let platform_to_focus = platform_to_focus.clone();
+        use_effect_with(entries.len(), move |_| {
+            if let Some(index) = platform_to_focus.borrow_mut().take() {
+                let target = form
+                    .cast::<HtmlFormElement>()
+                    .and_then(|form| {
+                        form.query_selector(&format!("#platform-{index}"))
+                            .ok()
+                            .flatten()
+                    })
+                    .and_then(|element| element.dyn_into::<HtmlElement>().ok());
+                if let Some(target) = target {
+                    let _ = target.focus();
+                }
+            }
+        });
+    }
     let busy = use_mut_ref(|| false);
     let is_saving = use_state(|| false);
     let mounted = use_mut_ref(|| true);
@@ -173,6 +193,17 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     let is_fetching_rates = use_state(|| false);
     let fetch_error = use_state(|| None::<String>);
     let show_manual_rates = use_state(|| false);
+    let manual_rates_heading = use_node_ref();
+    {
+        let heading = manual_rates_heading.clone();
+        use_effect_with(*show_manual_rates, move |open| {
+            if *open {
+                if let Some(heading) = heading.cast::<HtmlElement>() {
+                    let _ = heading.focus();
+                }
+            }
+        });
+    }
 
     // Calculate average rates from existing snapshots
     let average_rates = calculate_average_rates(&props.all_snapshots);
@@ -235,10 +266,12 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
 
     let on_entry_remove = {
         let entries = entries.clone();
+        let platform_to_focus = platform_to_focus.clone();
         Callback::from(move |index: usize| {
             let mut rows = (*entries).clone();
             if rows.len() > 1 && index < rows.len() {
                 rows.remove(index);
+                *platform_to_focus.borrow_mut() = Some(index.min(rows.len() - 1));
                 entries.set(rows);
             }
         })
@@ -246,9 +279,11 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
 
     let on_add_entry = {
         let entries = entries.clone();
+        let platform_to_focus = platform_to_focus.clone();
         Callback::from(move |_| {
             let mut rows = (*entries).clone();
             let mut key = next_entry_key.borrow_mut();
+            *platform_to_focus.borrow_mut() = Some(rows.len());
             rows.push((
                 *key,
                 PlatformEntry::new("", Decimal::ZERO, Decimal::ZERO, Currency::CZK),
@@ -471,8 +506,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                             class="btn btn-outline-primary"
                             onclick={on_add_entry}
                         >
-                            <i class="bi bi-plus-circle"></i>
-                            {" Add Platform"}
+                            {"Add Platform"}
                         </button>
                     </div>
 
@@ -492,10 +526,9 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                         html! {
                             <div class="alert alert-warning">
                                 <div class="mb-3">
-                                    <strong>
-                                        <i class="bi bi-exclamation-triangle me-2"></i>
+                                    <h2 class="h6 mb-2" tabindex="-1" ref={manual_rates_heading}>
                                         {if props.lookup_rates { "Exchange Rate Fetch Failed" } else { "Exchange Rates" }}
-                                    </strong>
+                                    </h2>
                                     {fetch_error.as_ref().map(|error| html! {
                                         <p class="mb-2 mt-2" role="status"><small>{error}</small></p>
                                     }).unwrap_or_default()}
@@ -570,7 +603,6 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                         onclick={save_manual.reform(|_| true)}
                                         disabled={date_error.is_some() || has_invalid_rate || !has_valid_rate || entries.iter().any(|(_, entry)| entry.platform.is_empty())}
                                     >
-                                        <i class="bi bi-check-circle me-1"></i>
                                         {"Save with These Rates"}
                                     </button>
                                     <button
@@ -588,9 +620,8 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                         html! {
                             <div class="alert alert-info">
                                 <small>
-                                    <i class="bi bi-info-circle"></i>
                                     {format!(
-                                        " Exchange rates ({} → targets) will be fetched automatically from exchangerate.host or ECB when saving.",
+                                        "Exchange rates ({} → targets) will be fetched automatically from exchangerate.host or ECB when saving.",
                                         Currency::base_currency().code()
                                     )}
                                 </small>

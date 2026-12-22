@@ -19,6 +19,7 @@ use crate::{
 pub(super) struct EntryFormProps {
     pub original: Option<EarningsRecord>,
     pub currency: Currency,
+    pub heading_ref: NodeRef,
     pub on_save: Callback<EarningsRecord>,
     pub on_cancel: Callback<()>,
     pub on_expired: Callback<()>,
@@ -87,7 +88,7 @@ pub(super) fn entry_form(props: &EntryFormProps) -> Html {
     html! {
         <section class="card mb-4" aria-labelledby="earnings-entry-heading">
             <div class="card-body">
-                <h2 class="h5" id="earnings-entry-heading">
+                <h2 class="h5" id="earnings-entry-heading" tabindex="-1" ref={props.heading_ref.clone()}>
                     {if props.original.is_some() { "Edit earnings month" } else { "Add earnings month" }}
                 </h2>
                 <p class="small text-body-secondary">{"Enter one total per month and currency. Leave unknown amounts blank and enter 0 when an amount is zero."}</p>
@@ -138,6 +139,7 @@ pub(super) fn entry_form(props: &EntryFormProps) -> Html {
 #[derive(Properties, PartialEq)]
 pub(super) struct SettingsFormProps {
     pub original: Option<ContractorSettings>,
+    pub heading_ref: NodeRef,
     pub on_save: Callback<ContractorSettings>,
     pub on_cancel: Callback<()>,
     pub on_expired: Callback<()>,
@@ -195,7 +197,9 @@ pub(super) fn settings_form(props: &SettingsFormProps) -> Html {
     html! {
         <section class="card mb-4" aria-labelledby="contractor-settings-heading">
             <div class="card-body">
-                <h2 class="h5" id="contractor-settings-heading">{"Contractor rate assumptions"}</h2>
+                <h2 class="h5" id="contractor-settings-heading" tabindex="-1" ref={props.heading_ref.clone()}>
+                    {"Contractor rate assumptions"}
+                </h2>
                 <p class="small text-body-secondary">{"Subtract holidays and planned leave from the annual weekday baseline. Count each day off once."}</p>
                 {message(error.as_deref())}
                 <form {onsubmit}>

@@ -21,7 +21,6 @@ pub fn empty_state() -> Html {
                     <div class="card shadow-sm">
                         <div class="card-body p-5">
                             <div class="mb-4">
-                                <i class="bi bi-inbox display-1 text-muted"></i>
                             </div>
                             <h2 class="mb-3">{"Welcome to Worthly!"}</h2>
                             <p class="text-muted mb-4">
@@ -35,7 +34,6 @@ pub fn empty_state() -> Html {
                                 class="btn btn-primary btn-lg"
                                 onclick={on_add_click}
                             >
-                                <i class="bi bi-plus-circle me-2"></i>
                                 {"Add Your First Snapshot"}
                             </button>
                         </div>
@@ -43,7 +41,6 @@ pub fn empty_state() -> Html {
 
                     <div class="mt-4">
                         <small class="text-muted">
-                            <i class="bi bi-lightbulb me-1"></i>
                             {"Tip: You can track investments from multiple platforms in different currencies (CZK, USD, EUR)"}
                         </small>
                     </div>
