@@ -15,6 +15,7 @@ quick-xml = "0.38.4"
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 ring = "0.17.14"
 rmcp = { version = "3.15.0", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = { version = "1.2", features = ["chrono04"] }
 rpassword = "7.4"
 rust_decimal = { version = "1.33", features = ["serde-with-str"] }
 serde = { version = "1", features = ["derive"] }

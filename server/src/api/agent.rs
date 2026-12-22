@@ -12,17 +12,19 @@ use sqlx::{MySql, MySqlPool, Transaction};
 use std::collections::HashSet;
 
 use super::{
-    amount, analytics, cash_flows, dividend_summary, dividends, invalid, parse_date, portfolio,
-    positive_id, private_response, ApiError, AppState,
+    amount, analytics, cash_flows, dividend_summary, dividends, earnings, invalid, parse_date,
+    portfolio, positive_id, private_response, ApiError, AppState,
 };
 use crate::{
     agent::{
-        token_digest, Completed, DateRange, Dates, PlatformChange, Platforms, RateInput,
-        ReplaceSnapshot, SaveStatus, Saved, SnapshotDate, SnapshotGuard, Status, ValuationInput,
+        token_digest, Completed, DateRange, Dates, EarningsRecords, PlatformChange, Platforms,
+        RateInput, ReplaceEarnings, ReplaceSnapshot, SaveStatus, Saved, SnapshotDate,
+        SnapshotGuard, Status, ValuationInput,
     },
     analytics::{PortfolioOverview, SnapshotComparison},
     cash_flows::{CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows},
     dividends::{DividendPage, DividendQuery, DividendSummary, RecordDividends, RecordedDividends},
+    portfolio::earnings::{EarningsEntry, EarningsRecord},
     snapshots::{
         self, Currency, ExchangeRate, SnapshotData, SnapshotError, SnapshotVersion, Valuation,
     },
@@ -44,6 +46,12 @@ pub(super) fn router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(128 * 1024)),
         )
         .route("/dividends/summary", get(get_dividend_summary))
+        .route(
+            "/earnings",
+            get(list_earnings)
+                .post(create_earnings)
+                .put(replace_earnings),
+        )
         .route(
             "/cash-flows",
             get(list_cash_flows)
@@ -158,6 +166,45 @@ async fn get_dividend_summary(
     Ok(Json(
         dividend_summary::summarize(&state, tx, portfolio_id).await?,
     ))
+}
+
+async fn list_earnings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<EarningsRecords>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, false).await?;
+    let records = earnings::list_records(&mut tx, portfolio_id).await?;
+    tx.commit().await?;
+    Ok(Json(EarningsRecords { records }))
+}
+
+async fn create_earnings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(entry): Json<EarningsEntry>,
+) -> Result<(StatusCode, Json<EarningsRecord>), ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    let record = earnings::create_record(&mut *tx, portfolio_id, entry).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+async fn replace_earnings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ReplaceEarnings>,
+) -> Result<Json<EarningsRecord>, ApiError> {
+    let (mut tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    let record = earnings::replace_record(
+        &mut *tx,
+        portfolio_id,
+        &request.id,
+        &request.revision,
+        request.entry,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(record))
 }
 
 async fn get_overview(

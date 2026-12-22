@@ -13,14 +13,16 @@ use rmcp::{
 use serde::{de::DeserializeOwned, Deserialize};
 use std::{path::Path, process::ExitCode, time::Duration};
 use worthly_server::agent::{
-    self, ChangePlatforms, Completed, DateRange, Dates, Platforms, ReplaceSnapshot, SaveStatus,
-    Saved, SnapshotDate, SnapshotGuard, Status, TOKEN_FILE_ENV,
+    self, ChangePlatforms, Completed, DateRange, Dates, EarningsRecords, Platforms,
+    ReplaceEarnings, ReplaceSnapshot, SaveStatus, Saved, SnapshotDate, SnapshotGuard, Status,
+    TOKEN_FILE_ENV,
 };
 
 use worthly_server::{
     analytics::{PortfolioOverview, SnapshotComparison},
     cash_flows::{CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows},
     dividends::{DividendPage, DividendQuery, DividendSummary, RecordDividends, RecordedDividends},
+    portfolio::earnings::{EarningsEntry, EarningsRecord},
 };
 
 #[derive(Clone)]
@@ -252,6 +254,56 @@ impl WorthlyMcp {
         response(
             self.client
                 .post(format!("{}/cash-flows", self.base))
+                .json(&request),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "List saved monthly payroll records newest first, with original currencies and the IDs and revisions needed to replace them.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_earnings(&self) -> ToolResult<EarningsRecords> {
+        response(self.client.get(format!("{}/earnings", self.base))).await
+    }
+
+    #[tool(
+        description = "Create a payroll record for a month and currency. Supply at least one amount as an exact decimal string. A record for the same month and currency returns a conflict.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_earnings(
+        &self,
+        Parameters(entry): Parameters<EarningsEntry>,
+    ) -> ToolResult<EarningsRecord> {
+        response(
+            self.client
+                .post(format!("{}/earnings", self.base))
+                .json(&entry),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Replace a saved payroll record. Read its current ID and revision with list_earnings. Supply the complete entry and retain every amount that should stay recorded.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn replace_earnings(
+        &self,
+        Parameters(request): Parameters<ReplaceEarnings>,
+    ) -> ToolResult<EarningsRecord> {
+        response(
+            self.client
+                .put(format!("{}/earnings", self.base))
                 .json(&request),
         )
         .await

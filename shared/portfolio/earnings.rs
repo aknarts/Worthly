@@ -1,47 +1,67 @@
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Currency;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Amounts in the entry's original currency. Supply exact decimal strings.
+/// Omit unknown amounts or use null. Use "0" for known zero.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EarningsAmounts {
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub gross_pay: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub net_pay: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub payable: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub bank_transfer: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub espp_deduction: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub espp_refund: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub espp_purchase_spend: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub espp_benefit: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub employee_pension: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub employer_pension: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub investments: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub mortgage_principal: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub bonus: Option<Decimal>,
     #[serde(with = "exact_decimal")]
+    #[schemars(with = "Option<String>")]
     pub other_employer_benefits: Option<Decimal>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EarningsEntry {
+    /// First day of the payroll month in YYYY-MM-DD.
     pub period: NaiveDate,
+    /// Original payroll currency.
     pub currency: Currency,
+    /// Actual payment date in YYYY-MM-DD, if known.
     pub paid_on: Option<NaiveDate>,
     pub amounts: EarningsAmounts,
     #[serde(default)]
@@ -95,7 +115,7 @@ impl EarningsEntry {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EarningsRecord {
     pub id: String,
     pub revision: String,

@@ -385,6 +385,7 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     .await;
 
     verify_portfolio_parity(&mut writer, &mut reader, &mut other_client, account).await;
+    verify_earnings_tools(&mut writer, &mut reader, &mut other_client).await;
 
     assert!(agent::revoke(&admin, "synthetic-mcp-owner", issued)
         .await
@@ -405,6 +406,64 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     other_client.stop().await;
     task.abort();
     std::fs::remove_dir_all(&temp).unwrap();
+}
+
+async fn verify_earnings_tools(
+    writer: &mut McpClient,
+    reader: &mut McpClient,
+    other: &mut McpClient,
+) {
+    let entry = json!({
+        "period": "2025-01-01",
+        "currency": "CZK",
+        "amounts": {"gross_pay": "100.25", "employee_pension": "0"}
+    });
+    reader
+        .assert_tool_error("create_earnings", entry.clone(), "read access only")
+        .await;
+    let created = writer.tool("create_earnings", entry.clone()).await;
+    assert_eq!(created["revision"], "1");
+    assert_eq!(created["entry"]["amounts"]["gross_pay"], "100.25");
+    assert_eq!(created["entry"]["amounts"]["employee_pension"], "0");
+    assert!(created["entry"]["amounts"]["net_pay"].is_null());
+    writer
+        .assert_tool_error("create_earnings", entry, "already exists")
+        .await;
+    assert_eq!(
+        reader.tool("list_earnings", json!({})).await["records"],
+        json!([created])
+    );
+    assert_eq!(
+        other.tool("list_earnings", json!({})).await["records"],
+        json!([])
+    );
+
+    let replacement = json!({
+        "id": created["id"],
+        "revision": created["revision"],
+        "entry": {
+            "period": "2025-01-01", "currency": "CZK",
+            "amounts": {"gross_pay": "105.50"}
+        }
+    });
+    reader
+        .assert_tool_error("replace_earnings", replacement.clone(), "read access only")
+        .await;
+    other
+        .assert_tool_error("replace_earnings", replacement.clone(), "unavailable")
+        .await;
+    let updated = writer.tool("replace_earnings", replacement.clone()).await;
+    assert_eq!(updated["id"], created["id"]);
+    assert_eq!(updated["revision"], "2");
+    assert_eq!(updated["entry"]["amounts"]["gross_pay"], "105.50");
+    assert!(updated["entry"]["amounts"]["employee_pension"].is_null());
+    writer
+        .assert_tool_error("replace_earnings", replacement, "changed")
+        .await;
+    assert_eq!(
+        reader.tool("list_earnings", json!({})).await["records"],
+        json!([updated])
+    );
 }
 
 async fn verify_portfolio_parity(

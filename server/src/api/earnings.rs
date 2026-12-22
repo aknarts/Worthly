@@ -5,7 +5,7 @@ use axum::{
 };
 use chrono::NaiveDate;
 use serde::Deserialize;
-use sqlx::types::Json as DbJson;
+use sqlx::{types::Json as DbJson, MySqlConnection, MySqlExecutor};
 
 use super::{invalid, owner, positive_id, ApiError, AppState};
 use crate::portfolio::{
@@ -57,13 +57,7 @@ pub(super) async fn list(
 ) -> Result<Json<EarningsData>, ApiError> {
     let portfolio_id = owner(&state, &headers).await?.portfolio_id;
     let mut tx = state.pool.begin().await?;
-    let rows = sqlx::query_as::<_, EntryRow>(
-        "SELECT id, revision, period, currency, paid_on, amounts, principal_estimated
-         FROM earnings WHERE portfolio_id = ? ORDER BY period DESC, currency",
-    )
-    .bind(portfolio_id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let records = list_records(&mut tx, portfolio_id).await?;
     let settings = sqlx::query_as::<_, (u64, DbJson<ContractorAssumptions>)>(
         "SELECT revision, assumptions FROM earnings_settings WHERE portfolio_id = ?",
     )
@@ -72,15 +66,28 @@ pub(super) async fn list(
     .await?;
     tx.commit().await?;
     Ok(Json(EarningsData {
-        records: rows
-            .into_iter()
-            .map(TryInto::try_into)
-            .collect::<Result<_, _>>()?,
+        records,
         contractor: settings.map(|(revision, assumptions)| ContractorSettings {
             revision: revision.to_string(),
             assumptions: assumptions.0,
         }),
     }))
+}
+
+pub(super) async fn list_records(
+    connection: &mut MySqlConnection,
+    portfolio_id: u64,
+) -> Result<Vec<EarningsRecord>, ApiError> {
+    sqlx::query_as::<_, EntryRow>(
+        "SELECT id, revision, period, currency, paid_on, amounts, principal_estimated
+         FROM earnings WHERE portfolio_id = ? ORDER BY period DESC, currency",
+    )
+    .bind(portfolio_id)
+    .fetch_all(connection)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
 }
 
 pub(super) async fn create(
@@ -89,6 +96,15 @@ pub(super) async fn create(
     Json(entry): Json<EarningsEntry>,
 ) -> Result<(StatusCode, Json<EarningsRecord>), ApiError> {
     let portfolio_id = owner(&state, &headers).await?.portfolio_id;
+    let saved = create_record(&state.pool, portfolio_id, entry).await?;
+    Ok((StatusCode::CREATED, Json(saved)))
+}
+
+pub(super) async fn create_record<'e>(
+    executor: impl MySqlExecutor<'e>,
+    portfolio_id: u64,
+    entry: EarningsEntry,
+) -> Result<EarningsRecord, ApiError> {
     entry.validate().map_err(invalid)?;
     let result = sqlx::query(
         "INSERT INTO earnings (portfolio_id, period, currency, paid_on, amounts, principal_estimated)
@@ -100,13 +116,10 @@ pub(super) async fn create(
     .bind(entry.paid_on)
     .bind(DbJson(&entry.amounts))
     .bind(entry.principal_estimated)
-    .execute(&state.pool)
+    .execute(executor)
     .await
     .map_err(entry_error)?;
-    Ok((
-        StatusCode::CREATED,
-        Json(record(result.last_insert_id(), 1, entry)),
-    ))
+    Ok(record(result.last_insert_id(), 1, entry))
 }
 
 #[derive(Deserialize)]
@@ -123,10 +136,27 @@ pub(super) async fn replace(
     Json(request): Json<Replacement>,
 ) -> Result<Json<EarningsRecord>, ApiError> {
     let portfolio_id = owner(&state, &headers).await?.portfolio_id;
-    let id = positive_id(&id)?;
-    let revision = positive_id(&request.revision)?;
+    let saved = replace_record(
+        &state.pool,
+        portfolio_id,
+        &id,
+        &request.revision,
+        request.entry,
+    )
+    .await?;
+    Ok(Json(saved))
+}
+
+pub(super) async fn replace_record<'e>(
+    executor: impl MySqlExecutor<'e>,
+    portfolio_id: u64,
+    id: &str,
+    revision: &str,
+    entry: EarningsEntry,
+) -> Result<EarningsRecord, ApiError> {
+    let id = positive_id(id)?;
+    let revision = positive_id(revision)?;
     let next = next_revision(revision)?;
-    let entry = request.entry;
     entry.validate().map_err(invalid)?;
     let result = sqlx::query(
         "UPDATE earnings SET period = ?, currency = ?, paid_on = ?, amounts = ?,
@@ -142,13 +172,13 @@ pub(super) async fn replace(
     .bind(portfolio_id)
     .bind(id)
     .bind(revision)
-    .execute(&state.pool)
+    .execute(executor)
     .await
     .map_err(entry_error)?;
     if result.rows_affected() != 1 {
         return Err(stale());
     }
-    Ok(Json(record(id, next, entry)))
+    Ok(record(id, next, entry))
 }
 
 #[derive(Deserialize)]
