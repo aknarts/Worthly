@@ -145,7 +145,7 @@ fn sign_in(props: &SignInProps) -> Html {
         <main class="container mt-5">
             <div class="row justify-content-center">
                 <div class="col-sm-8 col-md-6 col-lg-4">
-                    <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                         <h1>{"Sign in to Worthly"}</h1>
                         <ThemeToggle theme={props.theme} on_toggle={props.on_toggle_theme.clone()}
                             classes={classes!("btn", "btn-sm", "btn-outline-secondary")} />
@@ -161,10 +161,12 @@ fn sign_in(props: &SignInProps) -> Html {
                             <label for="password" class="form-label">{"Password"}</label>
                             <input id="password" ref={password} class="form-control mb-3"
                                 type="password" autocomplete="current-password" required={true} />
-                            <button type="submit" class="btn btn-primary">
-                                {if *busy { "Signing in…" } else { "Sign in" }}
-                            </button>
-                            <button type="button" class="btn btn-link" onclick={local}>{"Use browser storage"}</button>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="submit" class="btn btn-primary">
+                                    {if *busy { "Signing in…" } else { "Sign in" }}
+                                </button>
+                                <button type="button" class="btn btn-link" onclick={local}>{"Use browser storage"}</button>
+                            </div>
                         </fieldset>
                     </form>
                 </div>

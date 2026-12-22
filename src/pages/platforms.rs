@@ -169,7 +169,7 @@ pub fn platforms() -> Html {
 
     html! {
         <div class="container mt-4">
-            <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4">
+            <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
                 <h1 class="mb-0">{"Platform Management"}</h1>
                 <div class="d-flex flex-wrap gap-2">
                     <button
@@ -178,7 +178,6 @@ pub fn platforms() -> Html {
                         onclick={on_reset_defaults}
                         title="Reset to default platforms"
                     >
-                        <i class="bi bi-arrow-clockwise me-2"></i>
                         {"Reset to Defaults"}
                     </button>
                     <button
@@ -187,11 +186,10 @@ pub fn platforms() -> Html {
                         onclick={on_add_click}
                         ref={add_button}
                     >
-                        <i class="bi bi-plus-circle me-2"></i>
                         {"Add Platform"}
                     </button>
                 </div>
-            </div>
+            </header>
 
             // Error message
             {if let Some(error) = &platforms_handle.error {
@@ -300,8 +298,8 @@ pub fn platforms() -> Html {
                                         </div>
                                     </div>
                                 </div>
-                                <div class="mt-3">
-                                    <button type="submit" class="btn btn-primary me-2">
+                                <div class="d-flex flex-wrap gap-2 mt-3">
+                                    <button type="submit" class="btn btn-primary">
                                         <i class="bi bi-check-circle me-2"></i>
                                         {if editing.is_some() { "Update Platform" } else { "Add Platform" }}
                                     </button>
@@ -336,20 +334,20 @@ pub fn platforms() -> Html {
                 </div>
                 <div class="card-body">
                     <div class="table-responsive" role="region" aria-labelledby="platforms-list" tabindex="0">
-                        <table class="table table-hover">
-                            <thead>
-                                <tr>
-                                    <th scope="col">{"Platform Name"}</th>
-                                    <th scope="col" class="d-none d-md-table-cell">{"Asset Type"}</th>
-                                    <th scope="col" class="d-none d-md-table-cell">{"Status"}</th>
-                                    <th scope="col" class="text-end">{"Actions"}</th>
+                        <table class="table table-hover align-middle records-table" role="table">
+                            <thead role="rowgroup">
+                                <tr role="row">
+                                    <th scope="col" role="columnheader">{"Platform Name"}</th>
+                                    <th scope="col" role="columnheader">{"Asset Type"}</th>
+                                    <th scope="col" role="columnheader">{"Status"}</th>
+                                    <th scope="col" role="columnheader" class="text-end">{"Actions"}</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody role="rowgroup">
                                 {if platforms_handle.platforms.is_empty() {
                                     html! {
-                                        <tr>
-                                            <td colspan="4" class="text-center text-muted py-4">
+                                        <tr role="row">
+                                            <td role="cell" colspan="4" class="text-center text-muted py-4">
                                                 {"No platforms configured. Click 'Add Platform' or 'Reset to Defaults' to get started."}
                                             </td>
                                         </tr>
@@ -387,15 +385,12 @@ pub fn platforms() -> Html {
                                                 };
 
                                                 html! {
-                                                    <tr key={platform.name.clone()}>
-                                                        <th scope="row" class="platform-name">
-                                                            <bdi>{&platform.name}</bdi>
-                                                            <div class="d-flex d-md-none flex-wrap gap-1 mt-1">{asset.clone()}{status.clone()}</div>
-                                                        </th>
-                                                        <td class="d-none d-md-table-cell">{asset}</td>
-                                                        <td class="d-none d-md-table-cell">{status}</td>
-                                                        <td class="text-end">
-                                                            <div class="platform-actions d-flex flex-wrap gap-2 justify-content-end">
+                                                    <tr key={platform.name.clone()} role="row" class="record-row">
+                                                        <th scope="row" role="rowheader" class="record-title"><bdi>{&platform.name}</bdi></th>
+                                                        <td role="cell">{asset}</td>
+                                                        <td role="cell">{status}</td>
+                                                        <td role="cell" class="record-actions text-end">
+                                                            <div class="d-flex flex-wrap gap-2 justify-content-md-end">
                                                                 <button
                                                                     type="button"
                                                                     class="btn btn-outline-primary"

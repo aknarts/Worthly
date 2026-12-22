@@ -129,7 +129,7 @@ pub fn dividends() -> Html {
                         </div>
                     }
                     if !cursors.is_empty() || page.next_before.is_some() {
-                        <nav class="d-flex align-items-center gap-2" aria-label="Dividend pages">
+                        <nav class="d-flex flex-wrap align-items-center gap-2" aria-label="Dividend pages">
                             <button type="button" class="btn btn-outline-secondary" onclick={previous}
                                 disabled={cursors.is_empty()}>{"Newer"}</button>
                             <span>{format!("Page {}", cursors.len() + 1)}</span>

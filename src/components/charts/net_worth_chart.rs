@@ -6,7 +6,7 @@ use super::{chart_js::ChartPalette, portfolio_chart::PortfolioChart};
 use crate::{
     hooks::Theme,
     models::{Currency, StoredSnapshot},
-    utils::format_date_locale,
+    utils::format_compact_date_locale,
 };
 
 #[derive(Properties, PartialEq)]
@@ -25,7 +25,7 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
         .map(|stored| {
             let snapshot = &stored.snapshot;
             (
-                format_date_locale(snapshot.date),
+                format_compact_date_locale(snapshot.date),
                 snapshot.total_value_in_currency(props.currency),
             )
         })
@@ -52,7 +52,7 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
             "animation": false,
             "plugins": { "legend": { "labels": { "color": palette.text } } },
             "scales": {
-                "x": { "ticks": { "color": palette.text }, "grid": { "color": palette.grid } },
+                "x": { "ticks": { "color": palette.text, "maxRotation": 0 }, "grid": { "display": false } },
                 "y": { "beginAtZero": false, "ticks": { "color": palette.text }, "grid": { "color": palette.grid } }
             }
         }

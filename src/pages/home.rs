@@ -17,7 +17,7 @@ use crate::{
     models::{compare_platforms, CashFlowPeriod, Currency, PlatformComparison, StoredSnapshot},
     routes::Route,
     services::backend,
-    utils::{format_date_locale, DashboardStats},
+    utils::{format_compact_date_locale, format_date_locale, DashboardStats},
 };
 
 use super::dividend_charts::DividendCharts;
@@ -220,9 +220,9 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
             if opening.is_some() {
                 <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
                     <h3 class="h5 mb-0">{"Change by platform"}</h3>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="dashboard-sort d-flex flex-wrap align-items-center gap-2">
                         <label for="platform-order" class="small text-nowrap">{"Sort by"}</label>
-                        <select id="platform-order" class="form-select form-select-sm" onchange={order_changed}>
+                        <select id="platform-order" class="form-select form-select-sm w-auto mw-100" onchange={order_changed}>
                             <option value="contribution" selected={order.as_str() == "contribution"}>{"Contribution"}</option>
                             <option value="relative" selected={order.as_str() == "relative"}>{"Balance change %"}</option>
                             if show_cash_flows {
@@ -231,6 +231,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                         </select>
                     </div>
                 </div>
+                <p class="small text-body-secondary mb-2 d-xl-none">{"Scroll sideways for more columns."}</p>
                 <div class="table-responsive dashboard-comparison" tabindex="0" role="region" aria-label="Platform changes">
                     <table class="table table-hover align-middle mb-0">
                         <thead>
@@ -320,7 +321,7 @@ fn date_option(stored: &StoredSnapshot, selected: Option<&StoredSnapshot>) -> Ht
     let date = stored.snapshot.date;
     html! {
         <option value={date.to_string()} selected={selected.is_some_and(|selected| selected.id == stored.id)}>
-            {format_date_locale(date)}
+            {format_compact_date_locale(date)}
         </option>
     }
 }
@@ -357,7 +358,7 @@ fn closing_holdings(closing: &StoredSnapshot) -> Html {
     html! {
         <details class="mt-3">
             <summary>{"Closing holdings and invested amounts"}</summary>
-            <div class="table-responsive mt-2">
+            <div class="table-responsive mt-2" tabindex="0" role="region" aria-label="Closing holdings">
                 <table class="table table-sm">
                     <thead>
                         <tr>
@@ -400,7 +401,7 @@ fn cash_flow_details(period: &CashFlowPeriod) -> Html {
             <p class="small text-body-secondary my-2">
                 {"Flows follow the workbook’s same-day inclusion rules where known."}
             </p>
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Recorded cash flows">
                 <table class="table table-sm">
                     <thead>
                         <tr>

@@ -283,6 +283,7 @@
 
 .dashboard-summary {
     margin-inline: 0;
+    margin-block-start: 0;
     background-color: var(--surface-tint);
 }
 
@@ -298,19 +299,23 @@
 
 .dashboard-dates {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+    flex: 0 1 26rem;
+    min-width: 0;
+    gap: .75rem;
 }
 
 .dashboard-dates select {
     min-width: 0;
 }
 
-@media (max-width: 575.98px) {
-    .dashboard-dates {
-        grid-template-columns: minmax(0, 1fr);
-        width: 100%;
-    }
+.dashboard-sort {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.dashboard-sort select {
+    min-width: 0;
 }
 
 .platform-name {
@@ -318,14 +323,9 @@
     overflow-wrap: anywhere;
 }
 
-.platform-actions .btn {
-    min-block-size: 2.75rem;
-    min-inline-size: 2.75rem;
-}
-
 .portfolio-chart {
     position: relative;
-    height: 300px;
+    height: 18.75rem;
 }
 
 .dashboard-metric {
@@ -336,8 +336,8 @@
 }
 
 .dashboard-comparison tbody th {
-    min-width: min(9rem, 40vw);
-    max-width: min(18rem, 40vw);
+    min-width: min(8rem, 33vw);
+    max-width: min(13rem, 36vw);
     overflow-wrap: anywhere;
 }
 
@@ -347,8 +347,92 @@
     z-index: 1;
 }
 
+.dashboard-comparison thead th,
 .dashboard-comparison td {
     white-space: nowrap;
+}
+
+.table-responsive:focus-visible {
+    outline-offset: -2px;
+}
+
+.records-table .record-title,
+.records-table .amount {
+    overflow-wrap: anywhere;
+}
+
+.record-caption {
+    display: none;
+}
+
+@media (max-width: 767.98px) {
+    .records-table {
+        position: relative;
+        margin-bottom: 0;
+    }
+
+    .records-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .records-table .record-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .5rem .75rem;
+        padding: .875rem .5rem;
+    }
+
+    .records-table .record-row + .record-row {
+        border-top: 1px solid var(--bs-border-color);
+    }
+
+    .records-table .record-row > * {
+        padding: 0;
+        border: 0;
+        box-shadow: none;
+    }
+
+    .records-table .record-title,
+    .records-table .record-actions {
+        grid-column: 1 / -1;
+    }
+
+    .records-table .record-row > .record-title {
+        background-color: inherit;
+    }
+
+    .records-table .record-actions {
+        padding-top: .25rem;
+    }
+
+    .records-table .amount {
+        text-align: start;
+    }
+
+    .records-table .badge {
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: start;
+    }
+
+    .record-caption {
+        display: block;
+        margin-bottom: .125rem;
+        color: var(--bs-secondary-color);
+        font-size: .875rem;
+    }
+}
+
+@media (max-width: 359.98px) {
+    .dashboard-summary > div {
+        width: 100%;
+    }
 }
 
 /* Platform table styling */
@@ -398,6 +482,59 @@
 .navbar-brand {
     font-weight: bold;
     font-size: 1.5rem;
+}
+
+.app-navbar .navbar-toggler {
+    font-size: 1rem;
+}
+
+@media (max-width: 991.98px) {
+    .app-navbar .app-nav-links {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+        gap: .25rem;
+        margin-top: .5rem;
+        padding-bottom: .5rem;
+    }
+
+    .app-navbar .app-nav-links .nav-link {
+        padding-inline: .5rem;
+        border-radius: var(--bs-border-radius);
+        overflow-wrap: anywhere;
+    }
+
+    .app-navbar .app-nav-session {
+        flex-flow: row wrap;
+        align-items: center;
+        gap: .25rem .75rem;
+        border-top: 1px solid var(--bs-navbar-toggler-border-color);
+        padding-top: .5rem;
+    }
+}
+
+@media (max-width: 991.98px), (any-pointer: coarse) {
+    .app-navbar .nav-link,
+    .app-navbar .navbar-toggler,
+    .app-navbar .btn,
+    main .btn,
+    main .form-control,
+    main .form-select,
+    main summary {
+        min-height: 2.75rem;
+        align-content: center;
+    }
+
+    .app-navbar .navbar-toggler,
+    .app-navbar .btn,
+    main .btn {
+        min-width: 2.75rem;
+    }
+
+    main .form-control,
+    main .form-select {
+        min-width: 0;
+        font-size: 1rem;
+    }
 }
 
 /* Footer */

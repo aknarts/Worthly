@@ -37,28 +37,45 @@ pub struct NavbarProps {
 pub fn navbar(props: &NavbarProps) -> Html {
     let route = use_route::<Route>();
     let expanded = use_state(|| false);
+    let toggle = use_node_ref();
+    let location = use_location();
     {
         let expanded = expanded.clone();
-        use_effect_with(route.clone(), move |_| expanded.set(false));
+        let destination = location.map(|location| (location.path().to_owned(), location.id()));
+        use_effect_with(destination, move |_| expanded.set(false));
     }
     let toggle_menu = {
         let expanded = expanded.clone();
-        Callback::from(move |_| expanded.set(!*expanded))
+        Callback::from(move |_: MouseEvent| expanded.set(!*expanded))
+    };
+    let close_on_escape = {
+        let expanded = expanded.clone();
+        let toggle = toggle.clone();
+        Callback::from(move |event: KeyboardEvent| {
+            if *expanded && event.key() == "Escape" {
+                expanded.set(false);
+                if let Some(button) = toggle.cast::<web_sys::HtmlElement>() {
+                    let _ = button.focus();
+                }
+            }
+        })
     };
     html! {
-        <nav class="navbar navbar-expand-lg app-navbar" aria-label="Main navigation">
+        <nav class="navbar navbar-expand-lg app-navbar" aria-label="Main navigation"
+            onkeydown={close_on_escape}>
             <div class="container-fluid">
                 <Link<Route> to={Route::Home} classes="navbar-brand">
                     {"Worthly"}
                 </Link<Route>>
 
-                <button class="navbar-toggler" type="button" onclick={toggle_menu} aria-controls="navbarNav"
-                        aria-expanded={expanded.to_string()} aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
+                <button class="navbar-toggler" type="button" ref={toggle} onclick={toggle_menu}
+                        aria-controls="navbarNav" aria-expanded={expanded.to_string()}
+                        aria-label="Navigation menu">
+                    {"Menu"}
                 </button>
 
                 <div class={classes!("collapse", "navbar-collapse", expanded.then_some("show"))} id="navbarNav">
-                    <ul class="navbar-nav me-auto">
+                    <ul class="navbar-nav app-nav-links me-auto">
                         <NavItem to={Route::Home} label="Dashboard" current={route == Some(Route::Home)} />
                         <NavItem to={Route::Snapshots} label="Snapshots" current={route == Some(Route::Snapshots)} />
                         <NavItem to={Route::Platforms} label="Platforms" current={route == Some(Route::Platforms)} />
@@ -67,7 +84,7 @@ pub fn navbar(props: &NavbarProps) -> Html {
                             <NavItem to={Route::Dividends} label="Dividends" current={route == Some(Route::Dividends)} />
                         }
                     </ul>
-                    <ul class="navbar-nav">
+                    <ul class="navbar-nav app-nav-session">
                         <li class="nav-item">
                             <ThemeToggle theme={props.theme} on_toggle={props.on_toggle_theme.clone()}
                                 classes={classes!("btn", "btn-sm", "btn-outline-secondary", "me-2")} />
