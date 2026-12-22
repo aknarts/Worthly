@@ -8,6 +8,8 @@ use crate::hooks::{use_platforms, SnapshotChange};
 use crate::models::PortfolioSnapshot;
 use crate::routes::Route;
 
+use super::snapshots::SnapshotSaved;
+
 #[derive(Properties, PartialEq)]
 pub struct EditProps {
     pub id: String,
@@ -71,10 +73,11 @@ pub fn edit(props: &EditProps) -> Html {
                 error.set(None);
                 let error = error.clone();
                 let navigator = navigator.clone();
+                let date = snapshot.date;
                 change.emit((
                     SnapshotChange::Update(snapshot_id.clone(), snapshot),
                     Callback::from(move |result| match result {
-                        Ok(()) => navigator.push(&Route::Snapshots),
+                        Ok(()) => SnapshotSaved::navigate(&navigator, date),
                         Err(message) => {
                             error.set(Some(message));
                             complete.emit(());
