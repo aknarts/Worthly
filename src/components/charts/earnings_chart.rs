@@ -4,7 +4,7 @@ use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::{Chart, ChartPalette};
+use super::chart_js::{use_chart_library, Chart, ChartLibrary, ChartLoading, ChartPalette};
 use crate::{hooks::Theme, models::Currency};
 
 #[derive(Clone, PartialEq)]
@@ -24,15 +24,22 @@ pub struct EarningsChartProps {
 #[function_component(EarningsChart)]
 pub fn earnings_chart(props: &EarningsChartProps) -> Html {
     let node = use_node_ref();
-    let available = use_state(|| true);
+    let library = use_chart_library(true);
+    let rendered = use_state_eq(|| true);
+    let unavailable = library == ChartLibrary::Unavailable || !*rendered;
     {
         let node = node.clone();
-        let available = available.clone();
-        use_effect_with(props.clone(), move |props| {
-            let chart = node
-                .cast::<HtmlCanvasElement>()
-                .and_then(|canvas| render(&canvas, props));
-            available.set(chart.is_some());
+        let rendered = rendered.setter();
+        use_effect_with((library, props.clone()), move |(library, props)| {
+            let chart = if *library == ChartLibrary::Ready {
+                let chart = node
+                    .cast::<HtmlCanvasElement>()
+                    .and_then(|canvas| render(&canvas, props));
+                rendered.set(chart.is_some());
+                chart
+            } else {
+                None
+            };
             move || {
                 if let Some(chart) = chart {
                     chart.destroy();
@@ -45,11 +52,14 @@ pub fn earnings_chart(props: &EarningsChartProps) -> Html {
         <section class="card mb-4" aria-labelledby="earnings-chart-title">
             <div class="card-body">
                 <h2 class="h5" id="earnings-chart-title">{"Monthly pay"}</h2>
-                <div class={classes!("earnings-chart", (!*available).then_some("d-none"))}>
-                    <canvas ref={node} role="img"
+                <div class={classes!("earnings-chart", unavailable.then_some("d-none"))}>
+                    if library == ChartLibrary::Loading {
+                        <ChartLoading />
+                    }
+                    <canvas ref={node} role="img" aria-hidden={(library == ChartLibrary::Loading).to_string()}
                         aria-label={format!("Monthly net pay and bank transfers in {}. Monthly history is on the Earnings page.", props.currency)} />
                 </div>
-                if !*available {
+                if unavailable {
                     <p class="small text-body-secondary mb-0">{"Chart unavailable. See Earnings for monthly history."}</p>
                 }
             </div>

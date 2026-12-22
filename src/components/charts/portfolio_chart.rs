@@ -4,7 +4,7 @@ use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::Chart;
+use super::chart_js::{use_chart_library, Chart, ChartLibrary, ChartLoading};
 use crate::models::Currency;
 
 #[derive(Clone, Properties, PartialEq)]
@@ -20,24 +20,27 @@ pub struct PortfolioChartProps {
 #[function_component(PortfolioChart)]
 pub fn portfolio_chart(props: &PortfolioChartProps) -> Html {
     let canvas = use_node_ref();
-    let available = use_state(|| true);
     let has_data = props.points.iter().any(|(_, amount)| amount.is_some());
+    let library = use_chart_library(has_data);
+    let rendered = use_state_eq(|| true);
+    let unavailable = library == ChartLibrary::Unavailable || !*rendered;
     {
         let canvas = canvas.clone();
-        let available = available.clone();
+        let rendered = rendered.setter();
         use_effect_with(
-            (has_data, props.config.clone()),
-            move |(has_data, config)| {
-                let chart = if *has_data {
-                    canvas.cast::<HtmlCanvasElement>().and_then(|canvas| {
+            (has_data, library, props.config.clone()),
+            move |(has_data, library, config)| {
+                let chart = if *has_data && *library == ChartLibrary::Ready {
+                    let chart = canvas.cast::<HtmlCanvasElement>().and_then(|canvas| {
                         let context: JsValue = canvas.get_context("2d").ok().flatten()?.into();
                         let config = js_sys::JSON::parse(&config.to_string()).ok()?;
                         Chart::new(&context, &config)
-                    })
+                    });
+                    rendered.set(chart.is_some());
+                    chart
                 } else {
                     None
                 };
-                available.set(chart.is_some());
                 move || {
                     if let Some(chart) = chart {
                         chart.destroy();
@@ -49,16 +52,20 @@ pub fn portfolio_chart(props: &PortfolioChartProps) -> Html {
 
     html! {
         <>
-            <div class={classes!("portfolio-chart", (!(has_data && *available)).then_some("d-none"))}>
-                <canvas ref={canvas} role="img" aria-label={format!("{} in {}", props.title, props.currency)} />
+            <div class={classes!("portfolio-chart", (!has_data || unavailable).then_some("d-none"))}>
+                if library == ChartLibrary::Loading {
+                    <ChartLoading />
+                }
+                <canvas ref={canvas} role="img" aria-hidden={(library == ChartLibrary::Loading).to_string()}
+                    aria-label={format!("{} in {}", props.title, props.currency)} />
             </div>
             if !has_data {
                 <p class="text-body-secondary mb-2">{"No values to chart."}</p>
-            } else if !*available {
+            } else if unavailable {
                 <p class="text-body-secondary mb-2" role="status">{"Chart unavailable. The values are available below."}</p>
             }
             if !props.points.is_empty() {
-                <details class="mt-2" open={!*available}>
+                <details class="mt-2" open={!has_data || unavailable}>
                     <summary class="small">{format!("View {} data", props.value_heading.to_ascii_lowercase())}</summary>
                     <table class="table table-sm mb-0 mt-2">
                         <caption class="visually-hidden">{props.title}</caption>

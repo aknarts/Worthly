@@ -1,6 +1,90 @@
-use wasm_bindgen::{JsCast, JsValue};
+use std::{cell::Cell, rc::Rc};
+
+use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
+use wasm_bindgen_futures::{spawn_local, JsFuture};
+use yew::prelude::*;
 
 use crate::hooks::Theme;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = loadWorthlyCharts)]
+    fn load_chart_library() -> js_sys::Promise;
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ChartLibrary {
+    Loading,
+    Ready,
+    Unavailable,
+}
+
+#[derive(Clone, PartialEq)]
+struct ChartLibraryContext {
+    status: ChartLibrary,
+    request: Callback<()>,
+}
+
+#[derive(Properties, PartialEq)]
+pub(crate) struct ChartLibraryProviderProps {
+    pub children: Html,
+}
+
+#[function_component(ChartLibraryProvider)]
+pub(crate) fn chart_library_provider(props: &ChartLibraryProviderProps) -> Html {
+    let status = use_state_eq(|| ChartLibrary::Loading);
+    let needed = use_state_eq(|| false);
+    let request = {
+        let needed = needed.setter();
+        use_callback((), move |_, _| needed.set(true))
+    };
+    let setter = status.setter();
+    use_effect_with(*needed, move |needed| {
+        let cancelled = Rc::new(Cell::new(false));
+        if *needed {
+            let cancelled = cancelled.clone();
+            spawn_local(async move {
+                let result = JsFuture::from(load_chart_library()).await;
+                if !cancelled.get() {
+                    setter.set(match result {
+                        Ok(value) if value.as_bool() == Some(true) => ChartLibrary::Ready,
+                        _ => ChartLibrary::Unavailable,
+                    });
+                }
+            });
+        }
+        move || cancelled.set(true)
+    });
+    let context = ChartLibraryContext {
+        status: *status,
+        request,
+    };
+    html! {
+        <ContextProvider<ChartLibraryContext> {context}>
+            {props.children.clone()}
+        </ContextProvider<ChartLibraryContext>>
+    }
+}
+
+#[hook]
+pub(super) fn use_chart_library(enabled: bool) -> ChartLibrary {
+    let context = use_context::<ChartLibraryContext>().expect("chart library provider");
+    use_effect_with((enabled, context.request), |(enabled, request)| {
+        if *enabled {
+            request.emit(());
+        }
+    });
+    context.status
+}
+
+#[function_component(ChartLoading)]
+pub(super) fn chart_loading() -> Html {
+    html! {
+        <p class="position-absolute top-50 start-50 translate-middle small text-body-secondary mb-0" role="status">
+            {"Loading chart…"}
+        </p>
+    }
+}
 
 /// Chart.js draws to canvas, so it needs resolved colors for the active theme.
 pub(super) struct ChartPalette {

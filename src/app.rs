@@ -5,6 +5,7 @@ use yew::prelude::*;
 use yew_router::prelude::*;
 
 use crate::components::{
+    charts::ChartLibraryProvider,
     context::backend_context::{BackendContext, BackendProvider},
     Navbar, PortfolioProvider, ThemeToggle,
 };
@@ -265,7 +266,7 @@ fn set_page_title(title: &str) {
 
 fn switch(routes: Route, theme: Theme) -> Html {
     match routes {
-        Route::Home => html! { <Home {theme} /> },
+        Route::Home => html! { <ChartLibraryProvider><Home {theme} /></ChartLibraryProvider> },
         Route::Snapshots => html! { <Snapshots /> },
         Route::Platforms => html! { <Platforms /> },
         Route::Dividends => html! { <Dividends /> },

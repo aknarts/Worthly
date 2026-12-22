@@ -3,7 +3,7 @@ use wasm_bindgen::{closure::Closure, JsValue};
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::{Chart, ChartPalette};
+use super::chart_js::{use_chart_library, Chart, ChartLibrary, ChartLoading, ChartPalette};
 use crate::{hooks::Theme, services::backend::DividendPoint};
 
 #[derive(Clone, Properties, PartialEq)]
@@ -20,35 +20,41 @@ pub struct DividendChartProps {
 #[function_component(DividendChart)]
 pub fn dividend_chart(props: &DividendChartProps) -> Html {
     let canvas = use_node_ref();
-    let ready = use_state(|| true);
+    let library = use_chart_library(true);
+    let rendered = use_state_eq(|| true);
+    let unavailable = library == ChartLibrary::Unavailable || !*rendered;
 
     {
         let canvas = canvas.clone();
-        let ready = ready.clone();
-        use_effect_with(props.clone(), move |props| {
-            let exact = props.points.clone();
-            let currency = props.currency.clone();
-            let tooltip = Closure::<dyn Fn(JsValue) -> String>::new(move |context| {
-                let index = js_sys::Reflect::get(&context, &"dataIndex".into())
-                    .ok()
-                    .and_then(|value| value.as_f64())
-                    .map(|index| index as usize);
-                index
-                    .and_then(|index| exact.get(index))
-                    .and_then(|point| point.amount.as_deref())
-                    .map(|amount| format!("{amount} {currency}"))
-                    .unwrap_or_default()
-            });
-            let chart = canvas
-                .cast::<HtmlCanvasElement>()
-                .and_then(|canvas| render_chart(&canvas, props, tooltip.as_ref()));
-            ready.set(chart.is_some());
+        let rendered = rendered.setter();
+        use_effect_with((library, props.clone()), move |(library, props)| {
+            let chart = if *library == ChartLibrary::Ready {
+                let exact = props.points.clone();
+                let currency = props.currency.clone();
+                let tooltip = Closure::<dyn Fn(JsValue) -> String>::new(move |context| {
+                    let index = js_sys::Reflect::get(&context, &"dataIndex".into())
+                        .ok()
+                        .and_then(|value| value.as_f64())
+                        .map(|index| index as usize);
+                    index
+                        .and_then(|index| exact.get(index))
+                        .and_then(|point| point.amount.as_deref())
+                        .map(|amount| format!("{amount} {currency}"))
+                        .unwrap_or_default()
+                });
+                let chart = canvas
+                    .cast::<HtmlCanvasElement>()
+                    .and_then(|canvas| render_chart(&canvas, props, tooltip.as_ref()));
+                rendered.set(chart.is_some());
+                chart.map(|chart| (chart, tooltip))
+            } else {
+                None
+            };
 
             move || {
-                if let Some(chart) = chart {
+                if let Some((chart, _tooltip)) = chart {
                     chart.destroy();
                 }
-                drop(tooltip);
             }
         });
     }
@@ -57,10 +63,14 @@ pub fn dividend_chart(props: &DividendChartProps) -> Html {
         <section class="card h-100">
             <div class="card-body">
                 <h3 class="h6 mb-3">{props.title}</h3>
-                <div class={classes!("dividend-chart", (!*ready).then_some("d-none"))}>
-                    <canvas ref={canvas} role="img" aria-label={format!("{} in {}", props.title, props.currency)} />
+                <div class={classes!("dividend-chart", unavailable.then_some("d-none"))}>
+                    if library == ChartLibrary::Loading {
+                        <ChartLoading />
+                    }
+                    <canvas ref={canvas} role="img" aria-hidden={(library == ChartLibrary::Loading).to_string()}
+                        aria-label={format!("{} in {}", props.title, props.currency)} />
                 </div>
-                if !*ready {
+                if unavailable {
                     <p class="text-body-secondary mb-2" role="status">{"Chart unavailable. The values are available below."}</p>
                 }
                 <details class="mt-2">
