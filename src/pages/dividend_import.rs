@@ -374,7 +374,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                         <p class="alert alert-warning" role="alert">{"Some saved Trading 212 references now have different payment details. Those payments will be skipped."}</p>
                     }
                     if !preview.sample.is_empty() {
-                        <div class="table-responsive">
+                        <div class="table-responsive" tabindex="0" role="region" aria-label="New dividend payments">
                             <table class="table table-sm mb-3">
                                 <caption class="caption-top pt-0">{format!("Showing {} of {} new payments", preview.sample.len(), preview.new_payments)}</caption>
                                 <thead><tr>
@@ -396,7 +396,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                         <div class="mb-3">
                             <h4 class="h6">{format!("Possible duplicates ({duplicate_count})")}</h4>
                             <p>{"Match a payment to a saved row or import it separately. Worthly skips any possible duplicate you leave undecided."}</p>
-                            <div class="table-responsive">
+                            <div class="table-responsive" tabindex="0" role="region" aria-label="Possible duplicate dividend payments">
                                 <table class="table table-sm align-middle">
                                     <thead><tr>
                                         <th scope="col">{"Payment date"}</th>
@@ -450,7 +450,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                                 </table>
                             </div>
                             if page_count > 1 {
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
                                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled={*duplicate_page == 0} onclick={{
                                         let duplicate_page = duplicate_page.clone();
                                         Callback::from(move |_| duplicate_page.set(duplicate_page.saturating_sub(1)))
@@ -513,7 +513,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                                         <input type="password" class="form-control" id="t212-api-secret" ref={api_secret} maxlength="1024" autocomplete="off" />
                                     </div>
                                 }
-                                <div class="col-6 col-md-4">
+                                <div class="col-12 col-sm-6 col-md-4">
                                     <label class="form-label" for="t212-from">{"From (optional)"}</label>
                                     <input type="date" class="form-control" id="t212-from" value={from_value} oninput={{
                                         let from_override = from_override.clone();
@@ -522,7 +522,7 @@ pub(super) fn trading212_import(props: &ImportProps) -> Html {
                                         })
                                     }} />
                                 </div>
-                                <div class="col-6 col-md-4">
+                                <div class="col-12 col-sm-6 col-md-4">
                                     <label class="form-label" for="t212-through">{"Through (optional)"}</label>
                                     <input type="date" class="form-control" id="t212-through" ref={through} />
                                 </div>

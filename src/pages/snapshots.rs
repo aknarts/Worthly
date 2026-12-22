@@ -26,17 +26,17 @@ pub fn snapshots() -> Html {
             if snapshots.is_empty() {
                 <p class="text-body-secondary">{"Save a snapshot to start tracking your portfolio."}</p>
             } else {
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead>
-                            <tr>
-                                <th scope="col">{"Date"}</th>
-                                <th scope="col" class="text-end">{"Platforms"}</th>
-                                <th scope="col" class="text-end">{"Total value (CZK)"}</th>
-                                <th scope="col" class="text-end">{"Actions"}</th>
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Snapshot history">
+                    <table class="table table-hover align-middle records-table" role="table">
+                        <thead role="rowgroup">
+                            <tr role="row">
+                                <th scope="col" role="columnheader">{"Date"}</th>
+                                <th scope="col" role="columnheader" class="text-end">{"Platforms"}</th>
+                                <th scope="col" role="columnheader" class="text-end">{"Total value (CZK)"}</th>
+                                <th scope="col" role="columnheader" class="text-end">{"Actions"}</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody role="rowgroup">
                             {for snapshots.iter().map(|stored| {
                                 let snapshot = &stored.snapshot;
                                 let date = format_date_locale(snapshot.date);
@@ -59,15 +59,23 @@ pub fn snapshots() -> Html {
                                     })
                                 };
                                 html! {
-                                    <tr key={stored.id.clone()}>
-                                        <th scope="row" class="text-nowrap">{date}</th>
-                                        <td class="amount">{snapshot.platform_count()}</td>
-                                        <td class="amount text-nowrap">{total}</td>
-                                        <td class="text-end text-nowrap">
-                                            <Link<Route> to={Route::Edit { id: stored.id.clone() }}
-                                                classes="btn btn-sm btn-outline-primary me-2">{"Edit"}</Link<Route>>
-                                            <button type="button" class="btn btn-sm btn-outline-danger"
-                                                onclick={delete}>{"Delete"}</button>
+                                    <tr key={stored.id.clone()} role="row" class="record-row">
+                                        <th scope="row" role="rowheader" class="record-title">{date}</th>
+                                        <td role="cell">
+                                            <span class="record-caption" aria-hidden="true">{"Platforms"}</span>
+                                            <span class="amount d-block">{snapshot.platform_count()}</span>
+                                        </td>
+                                        <td role="cell">
+                                            <span class="record-caption" aria-hidden="true">{"Total value (CZK)"}</span>
+                                            <span class="amount d-block">{total}</span>
+                                        </td>
+                                        <td role="cell" class="record-actions">
+                                            <div class="d-flex flex-wrap gap-2 justify-content-md-end">
+                                                <Link<Route> to={Route::Edit { id: stored.id.clone() }}
+                                                    classes="btn btn-sm btn-outline-primary">{"Edit"}</Link<Route>>
+                                                <button type="button" class="btn btn-sm btn-outline-danger"
+                                                    onclick={delete}>{"Delete"}</button>
+                                            </div>
                                         </td>
                                     </tr>
                                 }

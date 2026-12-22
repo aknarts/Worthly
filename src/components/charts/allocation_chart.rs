@@ -1,15 +1,18 @@
+use serde_json::json;
 use std::collections::HashMap;
 use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
 use super::chart_js::Chart;
+use crate::hooks::Theme;
 use crate::models::{Currency, PortfolioSnapshot};
 
 #[derive(Properties, PartialEq)]
 pub struct AllocationChartProps {
     pub snapshot: PortfolioSnapshot,
     pub currency: Currency,
+    pub theme: Theme,
 }
 
 #[function_component(AllocationChart)]
@@ -21,9 +24,10 @@ pub fn allocation_chart(props: &AllocationChartProps) -> Html {
         let canvas_ref = canvas_ref.clone();
         let snapshot = props.snapshot.clone();
         let currency = props.currency;
+        let theme = props.theme;
         let chart_instance = chart_instance.clone();
 
-        use_effect_with((snapshot.clone(), currency), move |_| {
+        use_effect_with((snapshot.clone(), currency, theme), move |_| {
             if let Some(canvas) = canvas_ref.cast::<HtmlCanvasElement>() {
                 // Destroy existing chart if any
                 if let Some(chart) = chart_instance.borrow_mut().take() {
@@ -119,29 +123,18 @@ pub fn allocation_chart(props: &AllocationChartProps) -> Html {
                 js_sys::Reflect::set(&data_obj, &"datasets".into(), &datasets_array).ok();
                 js_sys::Reflect::set(&config, &"data".into(), &data_obj).ok();
 
-                // Create options
-                let options = js_sys::Object::new();
-                js_sys::Reflect::set(&options, &"responsive".into(), &JsValue::from_bool(true))
-                    .ok();
-                js_sys::Reflect::set(
-                    &options,
-                    &"maintainAspectRatio".into(),
-                    &JsValue::from_bool(false),
-                )
-                .ok();
-
-                // Plugins
-                let plugins = js_sys::Object::new();
-                let legend = js_sys::Object::new();
-                js_sys::Reflect::set(&legend, &"display".into(), &JsValue::from_bool(true)).ok();
-                let legend_position = js_sys::Object::new();
-                js_sys::Reflect::set(&legend_position, &"position".into(), &"right".into()).ok();
-                js_sys::Reflect::set(&legend, &"position".into(), &"right".into()).ok();
-                js_sys::Reflect::set(&plugins, &"legend".into(), &legend).ok();
-
-                js_sys::Reflect::set(&options, &"plugins".into(), &plugins).ok();
-
-                js_sys::Reflect::set(&config, &"options".into(), &options).ok();
+                let text = match theme {
+                    Theme::Light => "#495057",
+                    Theme::Dark => "#ced4da",
+                };
+                let options = json!({
+                    "responsive": true,
+                    "maintainAspectRatio": false,
+                    "plugins": { "legend": { "position": "bottom", "labels": { "color": text } } }
+                });
+                if let Ok(options) = js_sys::JSON::parse(&options.to_string()) {
+                    js_sys::Reflect::set(&config, &"options".into(), &options).ok();
+                }
 
                 // Get canvas context
                 if let Ok(Some(ctx)) = canvas.get_context("2d") {
@@ -158,7 +151,7 @@ pub fn allocation_chart(props: &AllocationChartProps) -> Html {
     }
 
     html! {
-        <div style="position: relative; height: 300px;">
+        <div class="allocation-chart">
             <canvas ref={canvas_ref}></canvas>
         </div>
     }

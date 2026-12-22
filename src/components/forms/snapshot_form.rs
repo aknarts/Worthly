@@ -388,7 +388,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     };
 
     html! {
-        <form onsubmit={on_submit}>
+        <form class="snapshot-form" onsubmit={on_submit}>
             <div class="card mb-4">
                 <div class="card-header">
                     <h5 class="mb-0">
@@ -533,7 +533,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                                     })}
                                 </div>
 
-                                <div class="d-flex gap-2">
+                                <div class="d-flex flex-wrap gap-2">
                                     <button
                                         type="button"
                                         class="btn btn-sm btn-success"
@@ -573,7 +573,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
 
                 // Form actions
                 <div class="card-footer">
-                    <div class="d-flex gap-2 justify-content-end">
+                    <div class="d-flex flex-wrap gap-2 justify-content-end">
                         <button
                             type="button"
                             class="btn btn-secondary"

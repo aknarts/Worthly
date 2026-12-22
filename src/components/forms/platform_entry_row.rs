@@ -105,13 +105,14 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
             <div class="card-body">
                 <div class="row g-3 align-items-start">
                     // Platform selector
-                    <div class="col-md-3">
-                        <label class="form-label">
+                    <div class="col-sm-8 col-xl-4">
+                        <label for={format!("platform-{index}")} class="form-label">
                             {"Platform"}
                             <span class="text-danger">{" *"}</span>
                         </label>
                         <select
                             class="form-select"
+                            id={format!("platform-{index}")}
                             onchange={on_platform_change}
                             required={true}
                         >
@@ -127,13 +128,14 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                     </div>
 
                     // Currency selector
-                    <div class="col-md-2">
-                        <label class="form-label">
+                    <div class="col-sm-4 col-xl-2">
+                        <label for={format!("currency-{index}")} class="form-label">
                             {"Currency"}
                             <span class="text-danger">{" *"}</span>
                         </label>
                         <select
                             class="form-select"
+                            id={format!("currency-{index}")}
                             onchange={on_currency_change}
                             required={true}
                         >
@@ -144,7 +146,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                     </div>
 
                     // Invested amount
-                    <div class="col-md-3">
+                    <div class="col-sm-6 col-xl-3">
                         <CurrencyInput
                             value={entry.invested_amount}
                             on_change={on_invested_change}
@@ -156,7 +158,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                     </div>
 
                     // Current value
-                    <div class="col-md-3">
+                    <div class="col-sm-6 col-xl-3">
                         <CurrencyInput
                             value={entry.current_value_amount}
                             on_change={on_current_value_change}
@@ -167,35 +169,21 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                         />
                     </div>
 
-                    // Remove button
-                    <div class="col-md-1 d-flex align-items-end">
-                        {if props.removable {
-                            html! {
-                                <button
-                                    type="button"
-                                    class="btn btn-outline-danger mb-3"
-                                    onclick={on_remove_click}
-                                    title="Remove platform"
-                                >
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            }
-                        } else {
-                            html! {}
-                        }}
-                    </div>
                 </div>
 
-                // Show gain/loss preview
-                <div class="row">
-                    <div class="col-12">
-                        <small class="text-muted">
-                            {"Gain/Loss: "}
-                            <span class={classes!(gain_loss_class)}>
-                                {gain_loss_text}
-                            </span>
-                        </small>
-                    </div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                    <small class="text-muted">
+                        {"Gain/Loss: "}
+                        <span class={classes!(gain_loss_class)}>
+                            {gain_loss_text}
+                        </span>
+                    </small>
+                    if props.removable {
+                        <button type="button" class="btn btn-sm btn-outline-danger" onclick={on_remove_click}
+                            aria-label={format!("Remove platform entry {}", index + 1)}>
+                            {"Remove"}
+                        </button>
+                    }
                 </div>
             </div>
         </div>

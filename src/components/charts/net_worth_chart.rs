@@ -1,15 +1,18 @@
+use serde_json::json;
 use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
 use super::chart_js::Chart;
+use crate::hooks::Theme;
 use crate::models::{Currency, StoredSnapshot};
-use crate::utils::format_date_locale;
+use crate::utils::format_compact_date_locale;
 
 #[derive(Properties, PartialEq)]
 pub struct NetWorthChartProps {
     pub snapshots: Vec<StoredSnapshot>,
     pub currency: Currency,
+    pub theme: Theme,
 }
 
 #[function_component(NetWorthChart)]
@@ -21,9 +24,10 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
         let canvas_ref = canvas_ref.clone();
         let snapshots = props.snapshots.clone();
         let currency = props.currency;
+        let theme = props.theme;
         let chart_instance = chart_instance.clone();
 
-        use_effect_with((snapshots.clone(), currency), move |_| {
+        use_effect_with((snapshots.clone(), currency, theme), move |_| {
             if let Some(canvas) = canvas_ref.cast::<HtmlCanvasElement>() {
                 // Destroy existing chart if any
                 if let Some(chart) = chart_instance.borrow_mut().take() {
@@ -36,7 +40,7 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
 
                 let labels: Vec<String> = sorted_snapshots
                     .iter()
-                    .map(|s| format_date_locale(s.snapshot.date))
+                    .map(|s| format_compact_date_locale(s.snapshot.date))
                     .collect();
 
                 let data = sorted_snapshots
@@ -90,37 +94,22 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
                 js_sys::Reflect::set(&data_obj, &"datasets".into(), &datasets_array).ok();
                 js_sys::Reflect::set(&config, &"data".into(), &data_obj).ok();
 
-                // Create options
-                let options = js_sys::Object::new();
-                js_sys::Reflect::set(&options, &"responsive".into(), &JsValue::from_bool(true))
-                    .ok();
-                js_sys::Reflect::set(
-                    &options,
-                    &"maintainAspectRatio".into(),
-                    &JsValue::from_bool(false),
-                )
-                .ok();
-
-                // Plugins
-                let plugins = js_sys::Object::new();
-                let legend = js_sys::Object::new();
-                js_sys::Reflect::set(&legend, &"display".into(), &JsValue::from_bool(true)).ok();
-                js_sys::Reflect::set(&plugins, &"legend".into(), &legend).ok();
-
-                let title = js_sys::Object::new();
-                js_sys::Reflect::set(&title, &"display".into(), &JsValue::from_bool(false)).ok();
-                js_sys::Reflect::set(&plugins, &"title".into(), &title).ok();
-
-                js_sys::Reflect::set(&options, &"plugins".into(), &plugins).ok();
-
-                // Scales
-                let scales = js_sys::Object::new();
-                let y = js_sys::Object::new();
-                js_sys::Reflect::set(&y, &"beginAtZero".into(), &JsValue::from_bool(false)).ok();
-                js_sys::Reflect::set(&scales, &"y".into(), &y).ok();
-                js_sys::Reflect::set(&options, &"scales".into(), &scales).ok();
-
-                js_sys::Reflect::set(&config, &"options".into(), &options).ok();
+                let (text, grid) = match theme {
+                    Theme::Light => ("#495057", "#dee2e6"),
+                    Theme::Dark => ("#ced4da", "#414952"),
+                };
+                let options = json!({
+                    "responsive": true,
+                    "maintainAspectRatio": false,
+                    "plugins": { "legend": { "labels": { "color": text } } },
+                    "scales": {
+                        "x": { "ticks": { "color": text, "maxRotation": 0 }, "grid": { "display": false } },
+                        "y": { "ticks": { "color": text }, "grid": { "color": grid }, "beginAtZero": false }
+                    }
+                });
+                if let Ok(options) = js_sys::JSON::parse(&options.to_string()) {
+                    js_sys::Reflect::set(&config, &"options".into(), &options).ok();
+                }
 
                 // Get canvas context
                 if let Ok(Some(ctx)) = canvas.get_context("2d") {
@@ -137,7 +126,7 @@ pub fn net_worth_chart(props: &NetWorthChartProps) -> Html {
     }
 
     html! {
-        <div style="position: relative; height: 300px;">
+        <div class="net-worth-chart">
             <canvas ref={canvas_ref}></canvas>
         </div>
     }

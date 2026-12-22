@@ -107,13 +107,22 @@ pub fn ytd_start_date(current_date: NaiveDate) -> NaiveDate {
 
 /// Format a date using the browser's locale preferences
 pub fn format_date_locale(date: NaiveDate) -> String {
+    format_date_with_month(date, "long")
+}
+
+pub fn format_compact_date_locale(date: NaiveDate) -> String {
+    format_date_with_month(date, "short")
+}
+
+fn format_date_with_month(date: NaiveDate, month: &str) -> String {
     // Convert chrono::NaiveDate to JavaScript Date
     let js_date = JsDate::new_0();
-    js_date.set_full_year(date.year() as u32);
-    js_date.set_month((date.month() - 1) as u32); // JavaScript months are 0-indexed
-    js_date.set_date(date.day());
+    js_date.set_full_year_with_month_date(
+        date.year() as u32,
+        date.month0() as i32,
+        date.day() as i32,
+    );
 
-    // Create options for date formatting (long format: Month Day, Year)
     let options = Object::new();
     let _ = Reflect::set(
         &options,
@@ -123,7 +132,7 @@ pub fn format_date_locale(date: NaiveDate) -> String {
     let _ = Reflect::set(
         &options,
         &JsValue::from_str("month"),
-        &JsValue::from_str("long"),
+        &JsValue::from_str(month),
     );
     let _ = Reflect::set(
         &options,

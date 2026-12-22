@@ -262,7 +262,7 @@ fn message(error: Option<&str>) -> Html {
 
 fn actions(busy: bool, cancel: Callback<()>, label: &'static str) -> Html {
     html! {
-        <div class="col-12 d-flex gap-2">
+        <div class="col-12 d-flex flex-wrap gap-2">
             <button type="submit" class="btn btn-primary">
                 {if busy { "Saving…" } else { label }}
             </button>

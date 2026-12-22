@@ -85,7 +85,7 @@ pub fn dividends() -> Html {
                         <p class="text-body-secondary">{"No dividend payments recorded."}</p>
                     } else {
                         <h2 class="h5 mb-3">{"Dividend payments"}</h2>
-                        <div class="table-responsive">
+                        <div class="table-responsive" tabindex="0" role="region" aria-label="Dividend payments">
                             <table class="table table-hover align-middle">
                                 <thead>
                                     <tr>
@@ -116,7 +116,7 @@ pub fn dividends() -> Html {
                         </div>
                     }
                     if !cursors.is_empty() || page.next_before.is_some() {
-                        <nav class="d-flex align-items-center gap-2" aria-label="Dividend pages">
+                        <nav class="d-flex flex-wrap align-items-center gap-2" aria-label="Dividend pages">
                             <button type="button" class="btn btn-outline-secondary" onclick={previous}
                                 disabled={cursors.is_empty()}>{"Newer"}</button>
                             <span>{format!("Page {}", cursors.len() + 1)}</span>

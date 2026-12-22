@@ -198,7 +198,8 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
                 {period_summary(&history, &summary, currency, assumptions)}
                 <section aria-labelledby="earnings-history">
                     <h2 class="h5" id="earnings-history">{"Monthly history"}</h2>
-                    <div class="table-responsive position-relative">
+                    <div class="table-responsive position-relative" tabindex="0" role="region"
+                        aria-labelledby="earnings-history">
                         <table class="table table-sm align-middle">
                             <thead><tr>
                                 <th scope="col">{"Month"}</th>
@@ -207,7 +208,7 @@ fn connected_earnings(props: &ConnectedEarningsProps) -> Html {
                                     ("Net ESPP", true), ("Pension", true), ("Investments", true),
                                     ("Mortgage principal", true), ("Savings rate", false),
                                 ].into_iter().map(|(label, desktop)| html! {
-                                    <th class={classes!("text-end", desktop.then_some("d-none d-md-table-cell"))} scope="col">{label}</th>
+                                    <th class={classes!("text-end", desktop.then_some("d-none d-lg-table-cell"))} scope="col">{label}</th>
                                 })}
                                 <th scope="col"><span class="visually-hidden">{"Actions"}</span></th>
                             </tr></thead>
@@ -237,7 +238,7 @@ pub fn dashboard_earnings(props: &DashboardEarningsProps) -> Html {
     let year_choice = use_state(|| None::<i32>);
     html! {
         <section class="mb-4" aria-labelledby="dashboard-earnings">
-            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                 <h2 id="dashboard-earnings" class="h4 mb-0">{"Earnings"}</h2>
                 <Link<Route> to={Route::Earnings} classes="btn btn-sm btn-outline-secondary">{"View earnings"}</Link<Route>>
             </div>
@@ -574,7 +575,7 @@ fn history_row(
                             (if entry.principal_estimated { "Mortgage principal (estimated)" } else { "Mortgage principal" },
                                 a.mortgage_principal),
                         ].into_iter().map(|(label, value)| html! {
-                            <><dt class="d-md-none">{label}</dt><dd class="d-md-none">{amount(value, currency)}</dd></>
+                            <><dt class="d-lg-none">{label}</dt><dd class="d-lg-none">{amount(value, currency)}</dd></>
                         })}
                         {for [
                             ("Total payable", a.payable),
@@ -596,11 +597,11 @@ fn history_row(
             </th>
             {for [(a.gross_pay, true), (a.net_pay, false), (a.bank_transfer, true), (net_espp(a), true),
                 (total_pension(a), true), (a.investments, true)].into_iter().map(|(value, desktop)| html! {
-                    <td class={classes!("text-end", "text-nowrap", desktop.then_some("d-none d-md-table-cell"))}>
+                    <td class={classes!("text-end", "text-nowrap", desktop.then_some("d-none d-lg-table-cell"))}>
                         {amount(value, currency)}
                     </td>
                 })}
-            <td class="text-end text-nowrap d-none d-md-table-cell">
+            <td class="text-end text-nowrap d-none d-lg-table-cell">
                 {amount(a.mortgage_principal, currency)}
                 if entry.principal_estimated {
                     <small class="d-block text-body-secondary">{"Estimated"}</small>

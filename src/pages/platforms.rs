@@ -149,16 +149,15 @@ pub fn platforms() -> Html {
 
     html! {
         <div class="container mt-4">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <header class="platform-toolbar d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
                 <h1 class="mb-0">{"Platform Management"}</h1>
-                <div class="btn-group">
+                <div class="d-flex flex-wrap gap-2">
                     <button
                         type="button"
                         class="btn btn-outline-secondary"
                         onclick={on_reset_defaults}
                         title="Reset to default platforms"
                     >
-                        <i class="bi bi-arrow-clockwise me-2"></i>
                         {"Reset to Defaults"}
                     </button>
                     <button
@@ -166,11 +165,10 @@ pub fn platforms() -> Html {
                         class="btn btn-primary"
                         onclick={on_add_click}
                     >
-                        <i class="bi bi-plus-circle me-2"></i>
                         {"Add Platform"}
                     </button>
                 </div>
-            </div>
+            </header>
 
             // Error message
             {if let Some(error) = &platforms_handle.error {
@@ -280,8 +278,8 @@ pub fn platforms() -> Html {
                                         </div>
                                     </div>
                                 </div>
-                                <div class="mt-3">
-                                    <button type="submit" class="btn btn-primary me-2">
+                                <div class="d-flex flex-wrap gap-2 mt-3">
+                                    <button type="submit" class="btn btn-primary">
                                         <i class="bi bi-check-circle me-2"></i>
                                         {if editing.is_some() { "Update Platform" } else { "Add Platform" }}
                                     </button>
@@ -315,21 +313,21 @@ pub fn platforms() -> Html {
                     </h5>
                 </div>
                 <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-hover">
-                            <thead>
-                                <tr>
-                                    <th>{"Platform Name"}</th>
-                                    <th>{"Asset Type"}</th>
-                                    <th>{"Status"}</th>
-                                    <th class="text-end">{"Actions"}</th>
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Platforms">
+                        <table class="table table-hover align-middle records-table" role="table">
+                            <thead role="rowgroup">
+                                <tr role="row">
+                                    <th scope="col" role="columnheader">{"Platform Name"}</th>
+                                    <th scope="col" role="columnheader">{"Asset Type"}</th>
+                                    <th scope="col" role="columnheader">{"Status"}</th>
+                                    <th scope="col" role="columnheader" class="text-end">{"Actions"}</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody role="rowgroup">
                                 {if platforms_handle.platforms.is_empty() {
                                     html! {
-                                        <tr>
-                                            <td colspan="4" class="text-center text-muted py-4">
+                                        <tr role="row">
+                                            <td role="cell" colspan="4" class="text-center text-muted py-4">
                                                 {"No platforms configured. Click 'Add Platform' or 'Reset to Defaults' to get started."}
                                             </td>
                                         </tr>
@@ -358,14 +356,14 @@ pub fn platforms() -> Html {
                                                 };
 
                                                 html! {
-                                                    <tr>
-                                                        <td><strong>{&platform.name}</strong></td>
-                                                        <td>
+                                                    <tr key={platform.name.clone()} role="row" class="record-row">
+                                                        <th scope="row" role="rowheader" class="record-title">{&platform.name}</th>
+                                                        <td role="cell">
                                                             <span class="badge bg-secondary">
                                                                 {platform.asset_type.to_string()}
                                                             </span>
                                                         </td>
-                                                        <td>
+                                                        <td role="cell">
                                                             {if platform.active {
                                                                 html! {
                                                                     <span class="badge bg-success">
@@ -382,23 +380,23 @@ pub fn platforms() -> Html {
                                                                 }
                                                             }}
                                                         </td>
-                                                        <td class="text-end">
-                                                            <div class="btn-group btn-group-sm" role="group">
+                                                        <td role="cell" class="record-actions text-end">
+                                                            <div class="d-flex flex-wrap gap-2 justify-content-md-end">
                                                                 <button
                                                                     type="button"
-                                                                    class="btn btn-outline-primary"
+                                                                    class="btn btn-sm btn-outline-primary"
                                                                     onclick={on_edit_click}
-                                                                    title="Edit platform"
+                                                                    aria-label={format!("Edit {}", platform.name)}
                                                                 >
-                                                                    <i class="bi bi-pencil"></i>
+                                                                    {"Edit"}
                                                                 </button>
                                                                 <button
                                                                     type="button"
-                                                                    class="btn btn-outline-danger"
+                                                                    class="btn btn-sm btn-outline-danger"
                                                                     onclick={on_delete_click}
-                                                                    title="Delete platform"
+                                                                    aria-label={format!("Delete {}", platform.name)}
                                                                 >
-                                                                    <i class="bi bi-trash"></i>
+                                                                    {"Delete"}
                                                                 </button>
                                                             </div>
                                                         </td>
