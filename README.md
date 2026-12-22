@@ -26,7 +26,7 @@ If your checkout already has a compiled `dist/` directory, you can preview it wi
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-Open the same address and navigate from the dashboard. For a static deployment, serve the build at the site root and route direct requests for app pages such as `/platforms` to `index.html`. The app loads Bootstrap and Chart.js from a CDN.
+Open the same address and navigate from the dashboard. For a static deployment, serve the build at the site root and route direct requests for app pages such as `/platforms` to `index.html`. The build includes Bootstrap CSS. The dashboard loads Chart.js from a CDN when needed and provides data tables while charts load or if they are unavailable.
 
 ## MySQL persistence
 

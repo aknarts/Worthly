@@ -9,7 +9,7 @@ use yew_router::prelude::*;
 
 use crate::{
     components::{
-        charts::{AllocationChart, NetWorthChart},
+        charts::{AllocationChart, ChartRecovery, NetWorthChart},
         context::backend_context::BackendContext,
         use_portfolio_context,
     },
@@ -57,6 +57,7 @@ pub fn home(props: &HomeProps) -> Html {
             if let Some(error) = &portfolio.handle.error {
                 <p class="alert alert-danger" role="alert">{error}</p>
             }
+            <ChartRecovery />
             if let Some(latest) = snapshots.first() {
                 <SnapshotComparison snapshots={snapshots.iter().map(|stored| (*stored).clone()).collect::<Vec<_>>()}
                     on_expired={on_expired.clone()} />

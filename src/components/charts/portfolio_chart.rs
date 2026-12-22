@@ -4,7 +4,7 @@ use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::{use_chart_library, Chart, ChartLibrary, ChartLoading};
+use super::chart_js::{use_chart_library, Chart, ChartData, ChartLibrary, ChartLoading};
 use crate::models::Currency;
 
 #[derive(Clone, Properties, PartialEq)]
@@ -55,9 +55,10 @@ pub fn portfolio_chart(props: &PortfolioChartProps) -> Html {
             <div class={classes!("portfolio-chart", (!has_data || unavailable).then_some("d-none"))}>
                 if library == ChartLibrary::Loading {
                     <ChartLoading />
+                } else if library == ChartLibrary::Ready {
+                    <canvas ref={canvas} role="img"
+                        aria-label={format!("{} in {}", props.title, props.currency)} />
                 }
-                <canvas ref={canvas} role="img" aria-hidden={(library == ChartLibrary::Loading).to_string()}
-                    aria-label={format!("{} in {}", props.title, props.currency)} />
             </div>
             if !has_data {
                 <p class="text-body-secondary mb-2">{"No values to chart."}</p>
@@ -65,8 +66,8 @@ pub fn portfolio_chart(props: &PortfolioChartProps) -> Html {
                 <p class="text-body-secondary mb-2" role="status">{"Chart unavailable. The values are available below."}</p>
             }
             if !props.points.is_empty() {
-                <details class="mt-2" open={!has_data || unavailable}>
-                    <summary class="small">{format!("View {} data", props.value_heading.to_ascii_lowercase())}</summary>
+                <ChartData label={format!("View {} data", props.value_heading.to_ascii_lowercase())}
+                    show_fallback={!has_data || unavailable}>
                     <table class="table table-sm mb-0 mt-2">
                         <caption class="visually-hidden">{props.title}</caption>
                         <thead>
@@ -86,7 +87,7 @@ pub fn portfolio_chart(props: &PortfolioChartProps) -> Html {
                             })}
                         </tbody>
                     </table>
-                </details>
+                </ChartData>
             }
         </>
     }

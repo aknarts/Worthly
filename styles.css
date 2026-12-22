@@ -326,7 +326,7 @@
 }
 
 .dashboard-methodology {
-    max-inline-size: 75ch;
+    max-inline-size: 65ch;
 }
 
 .earnings-chart {
@@ -582,4 +582,16 @@
 .dividend-chart {
     position: relative;
     height: 17rem;
+}
+
+:is(.portfolio-chart, .earnings-chart, .dividend-chart) > canvas {
+    max-inline-size: 100%;
+}
+
+.chart-data table {
+    table-layout: fixed;
+}
+
+.chart-data :is(th, td) {
+    overflow-wrap: anywhere;
 }

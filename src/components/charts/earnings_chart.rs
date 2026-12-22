@@ -4,7 +4,9 @@ use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
-use super::chart_js::{use_chart_library, Chart, ChartLibrary, ChartLoading, ChartPalette};
+use super::chart_js::{
+    use_chart_library, Chart, ChartData, ChartLibrary, ChartLoading, ChartPalette,
+};
 use crate::{hooks::Theme, models::Currency};
 
 #[derive(Clone, PartialEq)]
@@ -55,13 +57,38 @@ pub fn earnings_chart(props: &EarningsChartProps) -> Html {
                 <div class={classes!("earnings-chart", unavailable.then_some("d-none"))}>
                     if library == ChartLibrary::Loading {
                         <ChartLoading />
+                    } else if library == ChartLibrary::Ready {
+                        <canvas ref={node} role="img"
+                            aria-label={format!("Monthly net pay and bank transfers in {}.", props.currency)} />
                     }
-                    <canvas ref={node} role="img" aria-hidden={(library == ChartLibrary::Loading).to_string()}
-                        aria-label={format!("Monthly net pay and bank transfers in {}. Monthly history is on the Earnings page.", props.currency)} />
                 </div>
                 if unavailable {
-                    <p class="small text-body-secondary mb-0">{"Chart unavailable. See Earnings for monthly history."}</p>
+                    <p class="text-body-secondary mb-2" role="status">{"Chart unavailable. The values are available below."}</p>
                 }
+                <ChartData label="View monthly pay data" show_fallback={unavailable}>
+                    <table class="table table-sm mb-0 mt-2">
+                        <caption class="visually-hidden">{format!("Monthly pay in {}", props.currency)}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{"Month"}</th>
+                                <th scope="col" class="text-end">{format!("Net pay ({})", props.currency)}</th>
+                                <th scope="col" class="text-end">{format!("Bank transfer ({})", props.currency)}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {for props.points.iter().map(|point| html! {
+                                <tr>
+                                    <th scope="row" class="fw-normal">{&point.month}</th>
+                                    {for [point.net, point.transfer].into_iter().map(|amount| html! {
+                                        <td class="text-end text-break">
+                                            {amount.map(|value| value.normalize().to_string()).unwrap_or_else(|| "Unavailable".to_owned())}
+                                        </td>
+                                    })}
+                                </tr>
+                            })}
+                        </tbody>
+                    </table>
+                </ChartData>
             </div>
         </section>
     }

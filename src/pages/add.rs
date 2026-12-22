@@ -71,7 +71,6 @@ pub fn add() -> Html {
                     {if let Some(err) = (*error).as_ref() {
                         html! {
                             <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                                <i class="bi bi-exclamation-triangle-fill me-2"></i>
                                 {err}
                                 <button
                                     type="button"
