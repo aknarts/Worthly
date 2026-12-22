@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-use super::{Currency, PlatformEntry, PortfolioSnapshot};
+use super::{exchange::rate_between, Currency, PlatformEntry, PortfolioSnapshot};
 
 #[derive(Deserialize)]
 pub struct CashFlow {
@@ -38,6 +38,7 @@ pub fn compare_platforms<'a>(
     opening: &'a PortfolioSnapshot,
     closing: &'a PortfolioSnapshot,
     period: Option<&'a CashFlowPeriod>,
+    currency: Currency,
 ) -> Vec<PlatformComparison<'a>> {
     let mut platforms: BTreeMap<&str, PlatformPeriod<'_>> = BTreeMap::new();
     for entry in &opening.entries {
@@ -70,7 +71,7 @@ pub fn compare_platforms<'a>(
     }
     platforms
         .into_iter()
-        .map(|(platform, data)| data.compare(platform, opening, closing))
+        .map(|(platform, data)| data.compare(platform, opening, closing, currency))
         .collect()
 }
 
@@ -88,15 +89,16 @@ impl PlatformPeriod<'_> {
         platform: &'a str,
         opening: &PortfolioSnapshot,
         closing: &PortfolioSnapshot,
+        currency: Currency,
     ) -> PlatformComparison<'a> {
-        let opening_value = balance(&self.opening, opening);
-        let closing_value = balance(&self.closing, closing);
+        let opening_value = balance(&self.opening, opening, currency);
+        let closing_value = balance(&self.closing, closing, currency);
         let change = closing_value
             .zip(opening_value)
             .and_then(|(closing, opening)| closing.checked_sub(opening));
         let uncertain_boundary = self.flows.iter().any(|flow| flow.uncertain_boundary);
         let cash_flow = (self.has_flows && !uncertain_boundary)
-            .then(|| self.cash_flows_in_czk(closing))
+            .then(|| self.cash_flows_in_currency(closing, currency))
             .flatten();
         let same_currencies = !self.opening.is_empty()
             && Currency::all().into_iter().all(|currency| {
@@ -111,7 +113,7 @@ impl PlatformPeriod<'_> {
             _ => "",
         };
         let fx = same_currencies
-            .then(|| self.fx_change(opening, closing))
+            .then(|| self.fx_change(opening, closing, currency))
             .flatten();
         let reconciled =
             self.has_flows && same_currencies && !uncertain_boundary && self.reconciles();
@@ -147,17 +149,24 @@ impl PlatformPeriod<'_> {
         &self,
         opening: &PortfolioSnapshot,
         closing: &PortfolioSnapshot,
+        currency: Currency,
     ) -> Option<Decimal> {
         self.opening.iter().try_fold(Decimal::ZERO, |total, entry| {
-            let rate_change =
-                rate(closing, entry.currency)?.checked_sub(rate(opening, entry.currency)?)?;
+            let opening_rate = rate_between(&opening.exchange_rates, entry.currency, currency)?;
+            let closing_rate = rate_between(&closing.exchange_rates, entry.currency, currency)?;
+            let rate_change = closing_rate.checked_sub(opening_rate)?;
             total.checked_add(entry.current_value_amount?.checked_mul(rate_change)?)
         })
     }
 
-    fn cash_flows_in_czk(&self, closing: &PortfolioSnapshot) -> Option<Decimal> {
+    fn cash_flows_in_currency(
+        &self,
+        closing: &PortfolioSnapshot,
+        currency: Currency,
+    ) -> Option<Decimal> {
         self.flows.iter().try_fold(Decimal::ZERO, |total, flow| {
-            total.checked_add(flow.amount.checked_mul(rate(closing, flow.currency)?)?)
+            let rate = rate_between(&closing.exchange_rates, flow.currency, currency)?;
+            total.checked_add(flow.amount.checked_mul(rate)?)
         })
     }
 
@@ -188,24 +197,17 @@ impl PlatformPeriod<'_> {
     }
 }
 
-fn rate(snapshot: &PortfolioSnapshot, currency: Currency) -> Option<Decimal> {
-    if currency == Currency::CZK {
-        return Some(Decimal::ONE);
-    }
-    snapshot
-        .exchange_rates
-        .iter()
-        .find(|rate| rate.from_currency == currency && rate.to_currency == Currency::CZK)
-        .map(|rate| rate.rate)
-}
-
 fn has_currency(entries: &[&PlatformEntry], currency: Currency) -> bool {
     entries.iter().any(|entry| entry.currency == currency)
 }
 
-fn balance(entries: &[&PlatformEntry], snapshot: &PortfolioSnapshot) -> Option<Decimal> {
+fn balance(
+    entries: &[&PlatformEntry],
+    snapshot: &PortfolioSnapshot,
+    currency: Currency,
+) -> Option<Decimal> {
     entries.iter().try_fold(Decimal::ZERO, |total, entry| {
-        total.checked_add(entry.current_value_in_currency(Currency::CZK, &snapshot.exchange_rates)?)
+        total.checked_add(entry.current_value_in_currency(currency, &snapshot.exchange_rates)?)
     })
 }
 
@@ -263,13 +265,21 @@ mod tests {
         let opening = snapshot(1, 100, 80, 20);
         let closing = snapshot(31, 125, 100, 25);
         let period = recorded_flows(opening.date);
-        let rows = compare_platforms(&opening, &closing, Some(&period));
+        let rows = compare_platforms(&opening, &closing, Some(&period), Currency::CZK);
         let row = &rows[0];
         assert_eq!(row.change, Some(Decimal::from(1125)));
         assert_eq!(row.fx, Some(Decimal::from(500)));
         assert_eq!(row.cash_flow, Some(Decimal::from(500)));
         assert_eq!(row.adjusted, Some(Decimal::from(125)));
         assert_eq!(row.adjusted_percent, Some(Decimal::new(625, 2)));
+
+        let rows = compare_platforms(&opening, &closing, Some(&period), Currency::USD);
+        let row = &rows[0];
+        assert_eq!(row.change, Some(Decimal::from(25)));
+        assert_eq!(row.fx, Some(Decimal::ZERO));
+        assert_eq!(row.cash_flow, Some(Decimal::from(20)));
+        assert_eq!(row.adjusted, Some(Decimal::from(5)));
+        assert_eq!(row.adjusted_percent, Some(Decimal::from(5)));
     }
 
     #[test]
@@ -277,11 +287,11 @@ mod tests {
         let opening = snapshot(1, 100, 80, 20);
         let mut closing = snapshot(31, 125, 105, 25);
         let period = recorded_flows(opening.date);
-        let rows = compare_platforms(&opening, &closing, Some(&period));
+        let rows = compare_platforms(&opening, &closing, Some(&period), Currency::CZK);
         assert_eq!(rows[0].cash_flow, Some(Decimal::from(500)));
         assert!(rows[0].adjusted.is_none());
         closing.exchange_rates.clear();
-        let rows = compare_platforms(&opening, &closing, Some(&period));
+        let rows = compare_platforms(&opening, &closing, Some(&period), Currency::CZK);
         assert!(rows[0].change.is_none());
         assert!(rows[0].fx.is_none());
         assert!(rows[0].cash_flow.is_none());
@@ -292,7 +302,7 @@ mod tests {
         let mut opening = snapshot(1, 100, 80, 20);
         opening.entries.clear();
         let closing = snapshot(31, 125, 100, 25);
-        let rows = compare_platforms(&opening, &closing, None);
+        let rows = compare_platforms(&opening, &closing, None, Currency::CZK);
         assert_eq!(rows[0].change, Some(Decimal::from(3125)));
         assert!(rows[0].opening.is_none());
         assert!(rows[0].change_percent.is_none());

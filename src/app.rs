@@ -10,11 +10,14 @@ use crate::components::{
     Navbar, PortfolioProvider, ThemeToggle,
 };
 use crate::hooks::{use_theme, Theme};
+use crate::models::{Currency, UserSettings};
 use crate::pages::{Add, Dividends, Earnings, Edit, Home, NotFound, Platforms, Snapshots};
 use crate::routes::Route;
 use crate::services::backend::{self, BackendPortfolio};
+use crate::services::Storage as BrowserStorage;
 
 const BROWSER_MODE: &str = "worthly_browser_mode";
+const DISPLAY_SETTINGS: &str = "worthly_display_settings";
 
 #[derive(Clone, PartialEq)]
 enum Mode {
@@ -186,6 +189,14 @@ struct AppShellProps {
 #[function_component(AppShell)]
 fn app_shell(props: &AppShellProps) -> Html {
     let route = use_route::<Route>().unwrap_or(Route::NotFound);
+    let settings =
+        use_state(|| BrowserStorage::get::<UserSettings>(DISPLAY_SETTINGS).unwrap_or_default());
+    let currency = settings.display_currency;
+    let on_currency_change = Callback::from(move |currency| {
+        let next = UserSettings::with_currency(currency);
+        let _ = BrowserStorage::set(DISPLAY_SETTINGS, &next);
+        settings.set(next);
+    });
     let main = use_node_ref();
     let previous_route = use_mut_ref(|| None::<Route>);
     {
@@ -246,7 +257,7 @@ fn app_shell(props: &AppShellProps) -> Html {
                     {error.as_ref().map(|message| html! {
                         <div class="container mt-3"><p class="alert alert-danger" role="alert">{message}</p></div>
                     }).unwrap_or_default()}
-                    {switch(route, theme)}
+                    {switch(route, theme, currency, on_currency_change)}
                 </main>
                 <footer class="app-footer text-center text-muted">
                     <div class="container">
@@ -264,10 +275,17 @@ fn set_page_title(title: &str) {
     }
 }
 
-fn switch(routes: Route, theme: Theme) -> Html {
+fn switch(
+    routes: Route,
+    theme: Theme,
+    currency: Currency,
+    on_currency_change: Callback<Currency>,
+) -> Html {
     match routes {
-        Route::Home => html! { <ChartLibraryProvider><Home {theme} /></ChartLibraryProvider> },
-        Route::Snapshots => html! { <Snapshots /> },
+        Route::Home => {
+            html! { <ChartLibraryProvider><Home {theme} {currency} {on_currency_change} /></ChartLibraryProvider> }
+        }
+        Route::Snapshots => html! { <Snapshots {currency} /> },
         Route::Platforms => html! { <Platforms /> },
         Route::Dividends => html! { <Dividends /> },
         Route::Earnings => html! { <Earnings /> },

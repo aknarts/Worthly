@@ -20,6 +20,8 @@ trunk serve
 
 Open <http://127.0.0.1:8080/>. To sign in, follow the [database and API setup](server/README.md). Trunk forwards API requests to the local backend. Use **Platforms** to set up the accounts you track and **Add Snapshot** to record their values. In server mode, enter historical exchange rates manually when needed. Leave amounts blank when they are unknown. The dashboard marks totals that require missing amounts or rates as unavailable.
 
+The dashboard shows closing net worth in CZK, USD, and EUR using rates saved with the closing snapshot. **Primary currency** defaults to CZK and controls the dashboard’s snapshot charts and comparisons as well as the totals on **Snapshots**. Worthly saves this preference in your browser.
+
 If your checkout already has a compiled `dist/` directory, you can preview it without building:
 
 ```sh

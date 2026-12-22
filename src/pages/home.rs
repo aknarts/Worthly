@@ -26,6 +26,8 @@ use super::earnings::DashboardEarnings;
 #[derive(Properties, PartialEq)]
 pub struct HomeProps {
     pub theme: Theme,
+    pub currency: Currency,
+    pub on_currency_change: Callback<Currency>,
 }
 
 #[function_component(Home)]
@@ -33,7 +35,10 @@ pub fn home(props: &HomeProps) -> Html {
     let portfolio = use_portfolio_context();
     let on_expired = use_context::<BackendContext>().map(|context| context.on_expired);
     let snapshots = portfolio.handle.snapshots();
-    let currency = Currency::CZK;
+    let currency = props.currency;
+    let on_currency_change = props.on_currency_change.reform(|event: Event| {
+        Currency::from_code(&event.target_unchecked_into::<HtmlSelectElement>().value())
+    });
     let dividends_anchor = use_node_ref();
     let jump_to_dividends =
         use_location().is_some_and(|location| location.hash() == "#dividend-charts");
@@ -52,7 +57,15 @@ pub fn home(props: &HomeProps) -> Html {
         <div class="container py-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                 <h1 class="mb-0">{"Dashboard"}</h1>
-                <Link<Route> to={Route::Add} classes="btn btn-primary">{"Add snapshot"}</Link<Route>>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <label class="form-label mb-0" for="primary-currency">{"Primary currency"}</label>
+                    <select class="form-select w-auto" id="primary-currency" onchange={on_currency_change}>
+                        {for Currency::all().into_iter().map(|option| html! {
+                            <option value={option.code()} selected={option == currency}>{option.code()}</option>
+                        })}
+                    </select>
+                    <Link<Route> to={Route::Add} classes="btn btn-primary">{"Add snapshot"}</Link<Route>>
+                </div>
             </div>
             if let Some(error) = &portfolio.handle.error {
                 <p class="alert alert-danger" role="alert">{error}</p>
@@ -60,7 +73,7 @@ pub fn home(props: &HomeProps) -> Html {
             <ChartRecovery />
             if let Some(latest) = snapshots.first() {
                 <SnapshotComparison snapshots={snapshots.iter().map(|stored| (*stored).clone()).collect::<Vec<_>>()}
-                    on_expired={on_expired.clone()} />
+                    {currency} on_expired={on_expired.clone()} />
                 <div class="row g-3 mb-4">
                     <div class="col-lg-8">
                         <section class="card h-100">
@@ -109,6 +122,7 @@ pub fn home(props: &HomeProps) -> Html {
 #[derive(Properties, PartialEq)]
 struct ComparisonProps {
     snapshots: Vec<StoredSnapshot>,
+    currency: Currency,
     on_expired: Option<Callback<()>>,
 }
 
@@ -117,6 +131,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
     let selected_opening = use_state(|| None::<NaiveDate>);
     let selected_closing = use_state(|| None::<NaiveDate>);
     let order = use_state(|| String::from("contribution"));
+    let currency = props.currency;
     let closing = props
         .snapshots
         .iter()
@@ -135,7 +150,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
     let response = cash_flows.as_deref();
     let period = response.and_then(|result| result.as_ref().ok());
     let mut rows = opening
-        .map(|stored| compare_platforms(&stored.snapshot, &closing.snapshot, period))
+        .map(|stored| compare_platforms(&stored.snapshot, &closing.snapshot, period, currency))
         .unwrap_or_default();
     let sort_amount = |row: &PlatformComparison<'_>| match order.as_str() {
         "relative" => row.change_percent,
@@ -148,13 +163,11 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
             .then_with(|| left.platform.cmp(right.platform))
     });
 
-    let stats = opening.map(|opening| {
-        DashboardStats::calculate(&closing.snapshot, &opening.snapshot, Currency::CZK)
-    });
-    let closing_value = closing.snapshot.total_value_in_currency(Currency::CZK);
-    let gain = closing
-        .snapshot
-        .total_profit_loss_in_currency(Currency::CZK);
+    let snapshot = &closing.snapshot;
+    let stats =
+        opening.map(|opening| DashboardStats::calculate(snapshot, &opening.snapshot, currency));
+    let closing_value = snapshot.total_value_in_currency(currency);
+    let gain = snapshot.total_profit_loss_in_currency(currency);
     let show_cash_flows = props.on_expired.is_some();
     let opening_changed = {
         let selection = selected_opening.clone();
@@ -197,12 +210,20 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
             </div>
             <dl class="dashboard-summary snapshot-summary mb-4 border-top border-bottom">
                 <div>
-                    <dt class="text-body-secondary fw-medium">{"Closing net worth (CZK)"}</dt>
+                    <dt class="text-body-secondary fw-medium">{format!("Closing net worth ({currency})")}</dt>
                     <dd class="dashboard-metric mb-1">{amount(closing_value)}</dd>
-                    <dd class="small text-body-secondary mb-0">{format_date_locale(closing.snapshot.date)}</dd>
+                    <dd class="small mb-0">
+                        <span class="d-flex flex-wrap column-gap-3">
+                            {for Currency::all().into_iter().filter(|&other| other != currency).map(|other| {
+                                let value = snapshot.total_value_in_currency(other);
+                                html! { <span>{format!("{} {other}", amount(value))}</span> }
+                            })}
+                        </span>
+                        <span class="d-block text-body-secondary">{format_date_locale(snapshot.date)}</span>
+                    </dd>
                 </div>
                 <div>
-                    <dt class="text-body-secondary fw-medium">{"Change in net worth (CZK)"}</dt>
+                    <dt class="text-body-secondary fw-medium">{format!("Change in net worth ({currency})")}</dt>
                     <dd class={classes!("dashboard-metric", "mb-1", change_class(stats.as_ref().and_then(|s| s.monthly_change)))}>
                         {signed_amount(stats.as_ref().and_then(|s| s.monthly_change))}
                     </dd>
@@ -211,10 +232,10 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                     </dd>
                 </div>
                 <div>
-                    <dt class="text-body-secondary fw-medium">{"Closing value above invested (CZK)"}</dt>
+                    <dt class="text-body-secondary fw-medium">{format!("Closing value above invested ({currency})")}</dt>
                     <dd class={classes!("dashboard-metric", "mb-1", change_class(gain))}>{signed_amount(gain)}</dd>
                     <dd class="small text-body-secondary mb-0">
-                        {percent(closing.snapshot.total_profit_loss_percent(Currency::CZK))}
+                        {percent(snapshot.total_profit_loss_percent(currency))}
                     </dd>
                 </div>
             </dl>
@@ -238,14 +259,14 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                         <thead>
                             <tr>
                                 <th scope="col">{"Platform"}</th>
-                                <th scope="col" class="text-end">{"Opening CZK"}</th>
-                                <th scope="col" class="text-end">{"Closing CZK"}</th>
-                                <th scope="col" class="text-end">{"Contribution CZK"}</th>
+                                <th scope="col" class="text-end">{format!("Opening {currency}")}</th>
+                                <th scope="col" class="text-end">{format!("Closing {currency}")}</th>
+                                <th scope="col" class="text-end">{format!("Contribution {currency}")}</th>
                                 <th scope="col" class="text-end">{"Balance change %"}</th>
-                                <th scope="col" class="text-end">{"FX effect CZK"}</th>
+                                <th scope="col" class="text-end">{format!("FX effect {currency}")}</th>
                                 if show_cash_flows {
-                                    <th scope="col" class="text-end">{"Net cash flows CZK"}</th>
-                                    <th scope="col" class="text-end">{"Adjusted change CZK"}</th>
+                                    <th scope="col" class="text-end">{format!("Net cash flows {currency}")}</th>
+                                    <th scope="col" class="text-end">{format!("Adjusted change {currency}")}</th>
                                     <th scope="col" class="text-end">{"Adjusted change %"}</th>
                                 }
                             </tr>
@@ -254,7 +275,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                     </table>
                 </div>
                 <p class="dashboard-methodology small text-body-secondary mt-2 mb-2">
-                    {"Contribution is the change in each platform’s CZK balance. Entries present on one date affect the total through snapshot coverage."}
+                    {format!("Contribution is the change in each platform’s {currency} balance. Entries present on one date affect the total through snapshot coverage.")}
                     if show_cash_flows {
                         {" Adjusted change removes FX and recorded cash flows, requires invested amounts to reconcile, and uses opening value for the percentage. Cash flows use closing exchange rates."}
                     }
@@ -269,7 +290,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
             } else {
                 <p class="text-body-secondary">{"Save a second snapshot to compare platform changes."}</p>
             }
-            {closing_holdings(closing)}
+            {closing_holdings(closing, currency)}
         </section>
     }
 }
@@ -350,11 +371,11 @@ fn comparison_row(row: &PlatformComparison<'_>, show_cash_flows: bool) -> Html {
     }
 }
 
-fn closing_holdings(closing: &StoredSnapshot) -> Html {
+fn closing_holdings(closing: &StoredSnapshot, currency: Currency) -> Html {
     let snapshot = &closing.snapshot;
     let mut entries: Vec<_> = snapshot.entries.iter().collect();
     entries.sort_by_cached_key(|entry| {
-        std::cmp::Reverse(entry.current_value_in_currency(Currency::CZK, &snapshot.exchange_rates))
+        std::cmp::Reverse(entry.current_value_in_currency(currency, &snapshot.exchange_rates))
     });
     html! {
         <details class="mt-3">
@@ -364,16 +385,16 @@ fn closing_holdings(closing: &StoredSnapshot) -> Html {
                     <thead>
                         <tr>
                             <th scope="col">{"Platform"}</th>
-                            <th scope="col" class="text-end">{"Invested CZK"}</th>
-                            <th scope="col" class="text-end">{"Closing CZK"}</th>
-                            <th scope="col" class="text-end">{"Gain/loss CZK"}</th>
+                            <th scope="col" class="text-end">{format!("Invested {currency}")}</th>
+                            <th scope="col" class="text-end">{format!("Closing {currency}")}</th>
+                            <th scope="col" class="text-end">{format!("Gain/loss {currency}")}</th>
                             <th scope="col" class="text-end">{"Gain/loss %"}</th>
                         </tr>
                     </thead>
                     <tbody>
                         {for entries.into_iter().map(|entry| {
-                            let invested = entry.invested_in_currency(Currency::CZK, &snapshot.exchange_rates);
-                            let value = entry.current_value_in_currency(Currency::CZK, &snapshot.exchange_rates);
+                            let invested = entry.invested_in_currency(currency, &snapshot.exchange_rates);
+                            let value = entry.current_value_in_currency(currency, &snapshot.exchange_rates);
                             let gain = value.zip(invested).and_then(|(value, invested)| value.checked_sub(invested));
                             html! {
                                 <tr>

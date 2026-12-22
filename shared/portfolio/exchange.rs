@@ -36,6 +36,41 @@ impl ExchangeRate {
     }
 }
 
+pub(super) fn rate_between(
+    rates: &[ExchangeRate],
+    from: Currency,
+    to: Currency,
+) -> Option<Decimal> {
+    if from == to {
+        return Some(Decimal::ONE);
+    }
+
+    let direct = |from, to| {
+        rates
+            .iter()
+            .find(|rate| {
+                rate.from_currency == from && rate.to_currency == to && rate.rate > Decimal::ZERO
+            })
+            .map(|rate| rate.rate)
+    };
+    let quote = |from, to| {
+        direct(from, to).or_else(|| {
+            Decimal::ONE
+                .checked_div(direct(to, from)?)
+                .filter(|rate| !rate.is_zero())
+        })
+    };
+
+    quote(from, to).or_else(|| {
+        let via = Currency::all()
+            .into_iter()
+            .find(|&currency| currency != from && currency != to)?;
+        quote(from, via)?
+            .checked_mul(quote(via, to)?)
+            .filter(|rate| !rate.is_zero())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
