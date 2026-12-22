@@ -194,13 +194,13 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                     </div>
                 }
             </div>
-            <dl class="dashboard-summary row g-3 mb-4 border-top border-bottom py-3">
-                <div class="col-12 col-sm-4">
+            <dl class="dashboard-summary snapshot-summary mb-4 border-top border-bottom">
+                <div>
                     <dt class="text-body-secondary fw-medium">{"Closing net worth (CZK)"}</dt>
                     <dd class="dashboard-metric mb-1">{amount(closing_value)}</dd>
                     <dd class="small text-body-secondary mb-0">{format_date_locale(closing.snapshot.date)}</dd>
                 </div>
-                <div class="col-6 col-sm-4">
+                <div>
                     <dt class="text-body-secondary fw-medium">{"Change in net worth (CZK)"}</dt>
                     <dd class={classes!("dashboard-metric", "mb-1", change_class(stats.as_ref().and_then(|s| s.monthly_change)))}>
                         {signed_amount(stats.as_ref().and_then(|s| s.monthly_change))}
@@ -209,7 +209,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                         {percent(stats.as_ref().and_then(|s| s.monthly_change_percent))}
                     </dd>
                 </div>
-                <div class="col-6 col-sm-4">
+                <div>
                     <dt class="text-body-secondary fw-medium">{"Closing value above invested (CZK)"}</dt>
                     <dd class={classes!("dashboard-metric", "mb-1", change_class(gain))}>{signed_amount(gain)}</dd>
                     <dd class="small text-body-secondary mb-0">

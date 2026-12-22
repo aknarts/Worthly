@@ -87,10 +87,10 @@ pub fn navbar(props: &NavbarProps) -> Html {
                     <ul class="navbar-nav app-nav-session">
                         <li class="nav-item">
                             <ThemeToggle theme={props.theme} on_toggle={props.on_toggle_theme.clone()}
-                                classes={classes!("btn", "btn-sm", "btn-outline-secondary", "me-2")} />
+                                classes={classes!("btn", "btn-sm", "btn-outline-secondary")} />
                         </li>
                         <li class="nav-item">
-                            <span class="nav-link text-body-secondary" role="status">
+                            <span class="text-body-secondary" role="status">
                                 <small>{props.status}</small>
                             </span>
                         </li>

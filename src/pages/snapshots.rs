@@ -92,7 +92,7 @@ pub fn snapshots() -> Html {
                                     <tr key={stored.id.clone()} role="row" class="record-row">
                                         <th scope="row" role="rowheader" class="record-title">
                                             <span class={(confirmed_date == Some(snapshot.date)).then_some("snapshot-saved-date")}>
-                                                {date}
+                                                {date.clone()}
                                             </span>
                                         </th>
                                         <td role="cell">
@@ -106,9 +106,13 @@ pub fn snapshots() -> Html {
                                         <td role="cell" class="record-actions">
                                             <div class="d-flex flex-wrap gap-2 justify-content-md-end">
                                                 <Link<Route> to={Route::Edit { id: stored.id.clone() }}
-                                                    classes="btn btn-sm btn-outline-primary">{"Edit"}</Link<Route>>
+                                                    classes="btn btn-sm btn-outline-primary">
+                                                    {"Edit"}<span class="visually-hidden">{format!(" snapshot for {date}")}</span>
+                                                </Link<Route>>
                                                 <button type="button" class="btn btn-sm btn-outline-danger"
-                                                    onclick={delete}>{"Delete"}</button>
+                                                    onclick={delete}>
+                                                    {"Delete"}<span class="visually-hidden">{format!(" snapshot for {date}")}</span>
+                                                </button>
                                             </div>
                                         </td>
                                     </tr>
