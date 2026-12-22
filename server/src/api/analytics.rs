@@ -106,7 +106,7 @@ pub(super) async fn compare(
     let change = closing_value
         .zip(opening_value)
         .and_then(|(end, start)| end.checked_sub(start));
-    let mut rows = compare_platforms(opening, closing, Some(&period));
+    let mut rows = compare_platforms(opening, closing, Some(&period), CURRENCY);
     rows.sort_by(|left, right| {
         right
             .change

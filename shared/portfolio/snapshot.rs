@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::currency::Currency;
-use super::exchange::ExchangeRate;
+use super::exchange::{rate_between, ExchangeRate};
 
 /// A platform valuation in its original currency.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -78,16 +78,7 @@ impl PlatformEntry {
         target_currency: Currency,
         rates: &[ExchangeRate],
     ) -> Option<Decimal> {
-        if self.currency == target_currency {
-            return Some(amount);
-        }
-
-        // Find the exchange rate
-        let rate = rates
-            .iter()
-            .find(|r| r.from_currency == self.currency && r.to_currency == target_currency)?;
-
-        amount.checked_mul(rate.rate)
+        amount.checked_mul(rate_between(rates, self.currency, target_currency)?)
     }
 }
 
@@ -375,6 +366,38 @@ mod tests {
             snapshot.total_value_in_currency(Currency::CZK).unwrap(),
             Decimal::from_str("40200").unwrap()
         );
+    }
+
+    #[test]
+    fn snapshot_totals_use_inverse_and_cross_rates_when_direct_pairs_are_missing() {
+        let date = NaiveDate::from_ymd_opt(2025, 12, 1).unwrap();
+        let entries = [Currency::CZK, Currency::USD, Currency::EUR]
+            .into_iter()
+            .map(|currency| {
+                PlatformEntry::new(currency.code(), Decimal::ZERO, Decimal::from(100), currency)
+            })
+            .collect();
+        let mut snapshot = PortfolioSnapshot::new(date, entries).with_exchange_rates(vec![
+            ExchangeRate::new(date, Currency::USD, Currency::CZK, Decimal::from(20)),
+            ExchangeRate::new(date, Currency::EUR, Currency::CZK, Decimal::from(25)),
+        ]);
+
+        assert_eq!(
+            snapshot.total_value_in_currency(Currency::CZK),
+            Some(Decimal::from(4600))
+        );
+        assert_eq!(
+            snapshot.total_value_in_currency(Currency::USD),
+            Some(Decimal::from(230))
+        );
+        assert_eq!(
+            snapshot.total_value_in_currency(Currency::EUR),
+            Some(Decimal::from(184))
+        );
+
+        snapshot.exchange_rates.pop();
+        assert_eq!(snapshot.total_value_in_currency(Currency::USD), None);
+        assert_eq!(snapshot.total_value_in_currency(Currency::EUR), None);
     }
 
     #[test]

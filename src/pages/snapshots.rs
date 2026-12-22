@@ -17,8 +17,13 @@ impl SnapshotSaved {
     }
 }
 
+#[derive(Properties, PartialEq)]
+pub struct SnapshotsProps {
+    pub currency: Currency,
+}
+
 #[function_component(Snapshots)]
-pub fn snapshots() -> Html {
+pub fn snapshots(props: &SnapshotsProps) -> Html {
     let portfolio = use_portfolio_context();
     let error = use_state(|| None::<String>);
     let saved_date = use_state_eq(|| None::<NaiveDate>);
@@ -38,6 +43,8 @@ pub fn snapshots() -> Html {
     let snapshots = portfolio.handle.snapshots();
     let confirmed_date =
         saved_date.filter(|date| snapshots.iter().any(|entry| entry.snapshot.date == *date));
+    let currency = props.currency;
+    let total_label = format!("Total value ({currency})");
 
     html! {
         <section class="container py-4">
@@ -62,7 +69,7 @@ pub fn snapshots() -> Html {
                             <tr role="row">
                                 <th scope="col" role="columnheader">{"Date"}</th>
                                 <th scope="col" role="columnheader" class="text-end">{"Platforms"}</th>
-                                <th scope="col" role="columnheader" class="text-end">{"Total value (CZK)"}</th>
+                                <th scope="col" role="columnheader" class="text-end">{&total_label}</th>
                                 <th scope="col" role="columnheader" class="text-end">{"Actions"}</th>
                             </tr>
                         </thead>
@@ -70,7 +77,8 @@ pub fn snapshots() -> Html {
                             {for snapshots.iter().map(|stored| {
                                 let snapshot = &stored.snapshot;
                                 let date = format_date_locale(snapshot.date);
-                                let total = snapshot.total_value_in_currency(Currency::CZK)
+                                let total = snapshot.total_value_in_currency(currency)
+                                    .map(|amount| amount.round_dp(2))
                                     .map(DashboardStats::format_decimal)
                                     .unwrap_or_else(|| "Unavailable".into());
                                 let delete = {
@@ -100,7 +108,7 @@ pub fn snapshots() -> Html {
                                             <span class="amount d-block">{snapshot.platform_count()}</span>
                                         </td>
                                         <td role="cell">
-                                            <span class="record-caption" aria-hidden="true">{"Total value (CZK)"}</span>
+                                            <span class="record-caption" aria-hidden="true">{&total_label}</span>
                                             <span class="amount d-block">{total}</span>
                                         </td>
                                         <td role="cell" class="record-actions">

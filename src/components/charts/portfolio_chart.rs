@@ -5,7 +5,7 @@ use web_sys::HtmlCanvasElement;
 use yew::prelude::*;
 
 use super::chart_js::{use_chart_library, Chart, ChartData, ChartLibrary, ChartLoading};
-use crate::models::Currency;
+use crate::{models::Currency, utils::DashboardStats};
 
 #[derive(Clone, Properties, PartialEq)]
 pub struct PortfolioChartProps {
@@ -81,7 +81,8 @@ pub fn portfolio_chart(props: &PortfolioChartProps) -> Html {
                                 <tr>
                                     <th scope="row" class="fw-normal text-break"><bdi>{label}</bdi></th>
                                     <td class="text-end text-break">
-                                        {amount.map(|value| value.normalize().to_string()).unwrap_or_else(|| "Unavailable".to_owned())}
+                                        {amount.map(|value| DashboardStats::format_decimal(value.round_dp(2)))
+                                            .unwrap_or_else(|| "Unavailable".to_owned())}
                                     </td>
                                 </tr>
                             })}
