@@ -3,6 +3,7 @@ mod chart_js;
 mod dividend_chart;
 mod earnings_chart;
 mod net_worth_chart;
+mod portfolio_chart;
 
 pub use allocation_chart::AllocationChart;
 pub use dividend_chart::DividendChart;

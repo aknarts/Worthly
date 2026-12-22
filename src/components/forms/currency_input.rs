@@ -5,149 +5,77 @@ use yew::prelude::*;
 
 #[derive(Properties, PartialEq)]
 pub struct CurrencyInputProps {
-    /// Current value as Decimal
     pub value: Option<Decimal>,
-    /// Callback when a valid amount is entered or the amount is cleared
     pub on_change: Callback<Option<Decimal>>,
-    /// Label for the input
     pub label: String,
-    /// Optional placeholder text
     #[prop_or_default]
     pub placeholder: Option<String>,
-    /// Whether the field is required
-    #[prop_or(false)]
-    pub required: bool,
-    /// Whether the field is disabled
-    #[prop_or(false)]
-    pub disabled: bool,
-    /// Minimum allowed value
     #[prop_or_else(|| Decimal::ZERO)]
     pub min: Decimal,
-    /// Optional ID for the input element
-    #[prop_or_default]
-    pub id: Option<String>,
+    pub id: String,
 }
 
 #[function_component(CurrencyInput)]
 pub fn currency_input(props: &CurrencyInputProps) -> Html {
-    let input_value = use_state(|| amount_text(props.value));
-    let is_valid = use_state(|| true);
-
-    // Sync input_value with props.value when it changes externally
-    use_effect_with(props.value, {
-        let input_value = input_value.clone();
-        move |value| {
-            input_value.set(amount_text(*value));
-            || ()
-        }
+    // The owning row has a stable key. Keep its draft even when another field changes.
+    let draft = use_state(|| {
+        props
+            .value
+            .map(|amount| amount.normalize().to_string())
+            .unwrap_or_default()
     });
+    let error = use_state(String::new);
+    let error_id = format!("{}-error", props.id);
+    let invalid = !error.is_empty();
 
     let on_input = {
-        let input_value = input_value.clone();
-        let is_valid = is_valid.clone();
+        let draft = draft.clone();
+        let error = error.clone();
         let on_change = props.on_change.clone();
         let min = props.min;
-
-        Callback::from(move |e: InputEvent| {
-            let input: HtmlInputElement = e.target_unchecked_into();
-            let value = input.value();
-            input_value.set(value.clone());
-
-            // Try to parse as Decimal
-            match Decimal::from_str(&value) {
-                Ok(decimal) => {
-                    if decimal >= min {
-                        is_valid.set(true);
-                        on_change.emit(Some(decimal));
-                    } else {
-                        is_valid.set(false);
+        Callback::from(move |event: InputEvent| {
+            let input: HtmlInputElement = event.target_unchecked_into();
+            let text = input.value();
+            let value = text.trim();
+            let message = if value.is_empty() {
+                on_change.emit(None);
+                String::new()
+            } else {
+                match Decimal::from_str(value) {
+                    Ok(amount) if amount >= min => {
+                        on_change.emit(Some(amount));
+                        String::new()
+                    }
+                    Ok(_) => format!("Enter an amount of {min} or more."),
+                    Err(_) => {
+                        "Enter an amount using a decimal point, or leave it blank if unknown."
+                            .to_owned()
                     }
                 }
-                Err(_) => {
-                    // Allow empty string or partial input like "123."
-                    if value.is_empty() {
-                        is_valid.set(true);
-                        on_change.emit(None);
-                    } else if value.ends_with('.') || value == "-" {
-                        is_valid.set(true);
-                    } else {
-                        is_valid.set(false);
-                    }
-                }
-            }
+            };
+            input.set_custom_validity(&message);
+            error.set(message);
+            draft.set(text);
         })
-    };
-
-    let on_blur = {
-        let input_value = input_value.clone();
-        let is_valid = is_valid.clone();
-        let on_change = props.on_change.clone();
-        let value = props.value;
-        let min = props.min;
-
-        Callback::from(move |_| {
-            // On blur, validate and clean up the input
-            match Decimal::from_str(&*input_value) {
-                Ok(decimal) => {
-                    if decimal >= min {
-                        is_valid.set(true);
-                        // Format the value properly
-                        input_value.set(decimal.to_string());
-                    } else {
-                        // Reset to previous valid value
-                        is_valid.set(true);
-                        input_value.set(amount_text(value));
-                    }
-                }
-                Err(_) => {
-                    // Invalid input, reset to previous value
-                    is_valid.set(true);
-                    input_value.set(amount_text(value));
-                    on_change.emit(value);
-                }
-            }
-        })
-    };
-
-    let input_class = if *is_valid {
-        "form-control"
-    } else {
-        "form-control is-invalid"
     };
 
     html! {
-        <div class="mb-3">
-            <label for={props.id.clone()} class="form-label">
-                {&props.label}
-                {if props.required { html! { <span class="text-danger">{" *"}</span> } } else { html! {} }}
-            </label>
+        <div>
+            <label for={props.id.clone()} class="form-label">{&props.label}</label>
             <input
                 type="text"
-                class={input_class}
+                class={classes!("form-control", invalid.then_some("is-invalid"))}
                 id={props.id.clone()}
-                value={(*input_value).clone()}
+                value={(*draft).clone()}
                 placeholder={props.placeholder.clone()}
-                required={props.required}
-                disabled={props.disabled}
+                aria-invalid={invalid.then_some("true")}
+                aria-describedby={invalid.then_some(error_id.clone())}
                 oninput={on_input}
-                onblur={on_blur}
                 inputmode="decimal"
             />
-            {if !*is_valid {
-                html! {
-                    <div class="invalid-feedback">
-                        {format!("Please enter a valid number >= {}", props.min)}
-                    </div>
-                }
-            } else {
-                html! {}
-            }}
+            if invalid {
+                <div id={error_id} class="invalid-feedback">{&*error}</div>
+            }
         </div>
     }
-}
-
-fn amount_text(amount: Option<Decimal>) -> String {
-    amount
-        .map(|amount| amount.normalize().to_string())
-        .unwrap_or_default()
 }

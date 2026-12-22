@@ -21,3 +21,18 @@ pub enum Route {
     #[at("/404")]
     NotFound,
 }
+
+impl Route {
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::Home => "Dashboard",
+            Self::Snapshots => "Snapshots",
+            Self::Platforms => "Platform Management",
+            Self::Dividends => "Dividends",
+            Self::Earnings => "Earnings",
+            Self::Add => "Add New Portfolio Snapshot",
+            Self::Edit { .. } => "Edit Portfolio Snapshot",
+            Self::NotFound => "Page not found",
+        }
+    }
+}

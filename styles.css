@@ -97,6 +97,15 @@
     border-bottom: 1px solid var(--bs-border-color);
 }
 
+.app-skip-link {
+    position: absolute;
+    z-index: 1030;
+    inset-block-start: .5rem;
+    inset-inline-start: .5rem;
+    padding: .5rem .75rem;
+    background-color: var(--bs-body-bg);
+}
+
 .app-navbar a.nav-link {
     border-radius: var(--bs-border-radius);
 }
@@ -277,6 +286,10 @@
     background-color: var(--surface-tint);
 }
 
+.dashboard-methodology {
+    max-inline-size: 75ch;
+}
+
 .earnings-chart {
     position: relative;
     height: clamp(14rem, 34vw, 21rem);
@@ -293,6 +306,28 @@
     min-width: 0;
 }
 
+@media (max-width: 575.98px) {
+    .dashboard-dates {
+        grid-template-columns: minmax(0, 1fr);
+        width: 100%;
+    }
+}
+
+.platform-name {
+    min-width: 8ch;
+    overflow-wrap: anywhere;
+}
+
+.platform-actions .btn {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+}
+
+.portfolio-chart {
+    position: relative;
+    height: 300px;
+}
+
 .dashboard-metric {
     font-size: 1.65rem;
     font-weight: 650;
@@ -301,7 +336,9 @@
 }
 
 .dashboard-comparison tbody th {
-    min-width: 9rem;
+    min-width: min(9rem, 40vw);
+    max-width: min(18rem, 40vw);
+    overflow-wrap: anywhere;
 }
 
 .dashboard-comparison th:first-child {
