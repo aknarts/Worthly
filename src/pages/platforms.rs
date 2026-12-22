@@ -9,6 +9,26 @@ pub fn platforms() -> Html {
     let platforms_handle = use_platforms();
     let editing = use_state(|| None::<PlatformConfig>);
     let show_add_form = use_state(|| false);
+    let name_input = use_node_ref();
+    let add_button = use_node_ref();
+    {
+        let name_input = name_input.clone();
+        let add_button = add_button.clone();
+        let previous = use_mut_ref(|| false);
+        use_effect_with((*show_add_form, (*editing).clone()), move |(open, _)| {
+            let was_open = previous.replace(*open);
+            let target = if *open {
+                name_input.cast::<web_sys::HtmlElement>()
+            } else if was_open {
+                add_button.cast::<web_sys::HtmlElement>()
+            } else {
+                None
+            };
+            if let Some(target) = target {
+                let _ = target.focus();
+            }
+        });
+    }
 
     // Form state
     let form_name = use_state(|| String::new());
@@ -149,9 +169,9 @@ pub fn platforms() -> Html {
 
     html! {
         <div class="container mt-4">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4">
                 <h1 class="mb-0">{"Platform Management"}</h1>
-                <div class="btn-group">
+                <div class="d-flex flex-wrap gap-2">
                     <button
                         type="button"
                         class="btn btn-outline-secondary"
@@ -165,6 +185,7 @@ pub fn platforms() -> Html {
                         type="button"
                         class="btn btn-primary"
                         onclick={on_add_click}
+                        ref={add_button}
                     >
                         <i class="bi bi-plus-circle me-2"></i>
                         {"Add Platform"}
@@ -198,9 +219,9 @@ pub fn platforms() -> Html {
                 html! {
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h5 class="mb-0">
+                            <h2 class="h5 mb-0">
                                 {if editing.is_some() { "Edit Platform" } else { "Add New Platform" }}
-                            </h5>
+                            </h2>
                         </div>
                         <div class="card-body">
                             <form onsubmit={on_save}>
@@ -211,6 +232,7 @@ pub fn platforms() -> Html {
                                             <span class="text-danger">{" *"}</span>
                                         </label>
                                         <input
+                                            ref={name_input}
                                             type="text"
                                             class="form-control"
                                             id="platform-name"
@@ -259,7 +281,7 @@ pub fn platforms() -> Html {
                                         </select>
                                     </div>
                                     <div class="col-md-4">
-                                        <label for="platform-active" class="form-label">{"Status"}</label>
+                                        <span class="form-label d-block">{"Status"}</span>
                                         <div class="form-check form-switch">
                                             <input
                                                 class="form-check-input"
@@ -274,9 +296,7 @@ pub fn platforms() -> Html {
                                                     })
                                                 }}
                                             />
-                                            <label class="form-check-label" for="platform-active">
-                                                {if *form_active { "Active" } else { "Inactive" }}
-                                            </label>
+                                            <label class="form-check-label" for="platform-active">{"Active"}</label>
                                         </div>
                                     </div>
                                 </div>
@@ -307,22 +327,22 @@ pub fn platforms() -> Html {
             // Platforms table
             <div class="card">
                 <div class="card-header">
-                    <h5 class="mb-0">
+                    <h2 class="h5 mb-0" id="platforms-list">
                         {"Platforms"}
                         <small class="text-muted ms-2">
                             {format!("({} total, {} active)", platforms_handle.platforms.len(), platforms_handle.active_platform_names.len())}
                         </small>
-                    </h5>
+                    </h2>
                 </div>
                 <div class="card-body">
-                    <div class="table-responsive">
+                    <div class="table-responsive" role="region" aria-labelledby="platforms-list" tabindex="0">
                         <table class="table table-hover">
                             <thead>
                                 <tr>
-                                    <th>{"Platform Name"}</th>
-                                    <th>{"Asset Type"}</th>
-                                    <th>{"Status"}</th>
-                                    <th class="text-end">{"Actions"}</th>
+                                    <th scope="col">{"Platform Name"}</th>
+                                    <th scope="col" class="d-none d-md-table-cell">{"Asset Type"}</th>
+                                    <th scope="col" class="d-none d-md-table-cell">{"Status"}</th>
+                                    <th scope="col" class="text-end">{"Actions"}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -357,48 +377,40 @@ pub fn platforms() -> Html {
                                                     })
                                                 };
 
+                                                let asset = html! {
+                                                    <span class="badge text-wrap bg-secondary">{platform.asset_type.to_string()}</span>
+                                                };
+                                                let status = html! {
+                                                    <span class={classes!("badge", if platform.active { "bg-success" } else { "bg-secondary" })}>
+                                                        {if platform.active { "Active" } else { "Inactive" }}
+                                                    </span>
+                                                };
+
                                                 html! {
-                                                    <tr>
-                                                        <td><strong>{&platform.name}</strong></td>
-                                                        <td>
-                                                            <span class="badge bg-secondary">
-                                                                {platform.asset_type.to_string()}
-                                                            </span>
-                                                        </td>
-                                                        <td>
-                                                            {if platform.active {
-                                                                html! {
-                                                                    <span class="badge bg-success">
-                                                                        <i class="bi bi-check-circle me-1"></i>
-                                                                        {"Active"}
-                                                                    </span>
-                                                                }
-                                                            } else {
-                                                                html! {
-                                                                    <span class="badge bg-secondary">
-                                                                        <i class="bi bi-dash-circle me-1"></i>
-                                                                        {"Inactive"}
-                                                                    </span>
-                                                                }
-                                                            }}
-                                                        </td>
+                                                    <tr key={platform.name.clone()}>
+                                                        <th scope="row" class="platform-name">
+                                                            <bdi>{&platform.name}</bdi>
+                                                            <div class="d-flex d-md-none flex-wrap gap-1 mt-1">{asset.clone()}{status.clone()}</div>
+                                                        </th>
+                                                        <td class="d-none d-md-table-cell">{asset}</td>
+                                                        <td class="d-none d-md-table-cell">{status}</td>
                                                         <td class="text-end">
-                                                            <div class="btn-group btn-group-sm" role="group">
+                                                            <div class="platform-actions d-flex flex-wrap gap-2 justify-content-end">
                                                                 <button
                                                                     type="button"
                                                                     class="btn btn-outline-primary"
                                                                     onclick={on_edit_click}
-                                                                    title="Edit platform"
+                                                                    aria-label={format!("Edit {}", platform.name)}
                                                                 >
-                                                                    <i class="bi bi-pencil"></i>
+                                                                    {"Edit"}
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     class="btn btn-outline-danger"
                                                                     onclick={on_delete_click}
-                                                                    title="Delete platform"
+                                                                    aria-label={format!("Delete {}", platform.name)}
                                                                 >
-                                                                    <i class="bi bi-trash"></i>
+                                                                    {"Delete"}
                                                                 </button>
                                                             </div>
                                                         </td>

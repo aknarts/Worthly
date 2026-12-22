@@ -16,6 +16,7 @@
     --text-secondary: #6c757d;
     --border-color: #dee2e6;
     --card-bg: #ffffff;
+    --nav-bg: #0952bd;
 }
 
 [data-bs-theme="dark"] {
@@ -26,6 +27,7 @@
     --text-secondary: #adb5bd;
     --border-color: #495057;
     --card-bg: #2b3035;
+    --nav-bg: #343a40;
 
     /* Adjust gain/loss colors for dark mode */
     --gain-color: #28a745;
@@ -43,8 +45,48 @@
     border-color: var(--border-color);
 }
 
-[data-bs-theme="dark"] .navbar {
-    background-color: var(--bg-secondary) !important;
+.app-navbar {
+    --bs-navbar-color: #eaf2ff;
+    --bs-navbar-hover-color: #fff;
+    --bs-navbar-active-color: #fff;
+    background-color: var(--nav-bg);
+}
+
+.app-navbar .nav-link[aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: .25em;
+}
+
+.app-skip-link {
+    position: absolute;
+    z-index: 1030;
+    inset-block-start: .5rem;
+    inset-inline-start: .5rem;
+    padding: .5rem .75rem;
+    background-color: var(--bs-body-bg);
+}
+
+[data-bs-theme="dark"] .text-success {
+    color: var(--bs-success-text-emphasis) !important;
+}
+
+[data-bs-theme="dark"] .text-danger {
+    color: var(--bs-danger-text-emphasis) !important;
+}
+
+[data-bs-theme="dark"] .btn-outline-primary {
+    --bs-btn-color: var(--bs-primary-text-emphasis);
+    --bs-btn-border-color: var(--bs-primary-text-emphasis);
+}
+
+[data-bs-theme="dark"] .btn-outline-danger {
+    --bs-btn-color: var(--bs-danger-text-emphasis);
+    --bs-btn-border-color: var(--bs-danger-text-emphasis);
+}
+
+[data-bs-theme="dark"] .btn-outline-secondary {
+    --bs-btn-color: var(--bs-body-color);
+    --bs-btn-border-color: var(--bs-secondary-color);
 }
 
 [data-bs-theme="dark"] .app-footer {
@@ -116,6 +158,10 @@
     margin-inline: 0;
 }
 
+.dashboard-methodology {
+    max-inline-size: 75ch;
+}
+
 .earnings-chart {
     position: relative;
     height: clamp(14rem, 34vw, 21rem);
@@ -132,6 +178,28 @@
     min-width: 0;
 }
 
+@media (max-width: 575.98px) {
+    .dashboard-dates {
+        grid-template-columns: minmax(0, 1fr);
+        width: 100%;
+    }
+}
+
+.platform-name {
+    min-width: 8ch;
+    overflow-wrap: anywhere;
+}
+
+.platform-actions .btn {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+}
+
+.portfolio-chart {
+    position: relative;
+    height: 300px;
+}
+
 .dashboard-metric {
     font-size: 1.65rem;
     font-weight: 650;
@@ -140,7 +208,9 @@
 }
 
 .dashboard-comparison tbody th {
-    min-width: 9rem;
+    min-width: min(9rem, 40vw);
+    max-width: min(18rem, 40vw);
+    overflow-wrap: anywhere;
 }
 
 .dashboard-comparison th:first-child {

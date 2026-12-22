@@ -18,7 +18,7 @@ pub fn theme_toggle(props: &ThemeToggleProps) -> Html {
         <button type="button" class={props.classes.clone()} {onclick}
             aria-label="Dark mode" aria-pressed={if dark { "true" } else { "false" }}
             title={if dark { "Switch to light mode" } else { "Switch to dark mode" }}>
-            {if dark { "☀️" } else { "🌙" }}
+            {"Dark mode"}
         </button>
     }
 }
@@ -35,47 +35,36 @@ pub struct NavbarProps {
 
 #[function_component(Navbar)]
 pub fn navbar(props: &NavbarProps) -> Html {
+    let route = use_route::<Route>();
+    let expanded = use_state(|| false);
+    {
+        let expanded = expanded.clone();
+        use_effect_with(route.clone(), move |_| expanded.set(false));
+    }
+    let toggle_menu = {
+        let expanded = expanded.clone();
+        Callback::from(move |_| expanded.set(!*expanded))
+    };
     html! {
-        <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <nav class="navbar navbar-expand-lg navbar-dark app-navbar" aria-label="Main navigation">
             <div class="container-fluid">
                 <Link<Route> to={Route::Home} classes="navbar-brand">
                     {"Worthly"}
                 </Link<Route>>
 
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
-                        data-bs-target="#navbarNav" aria-controls="navbarNav"
-                        aria-expanded="false" aria-label="Toggle navigation">
+                <button class="navbar-toggler" type="button" onclick={toggle_menu} aria-controls="navbarNav"
+                        aria-expanded={expanded.to_string()} aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>
                 </button>
 
-                <div class="collapse navbar-collapse" id="navbarNav">
+                <div class={classes!("collapse", "navbar-collapse", expanded.then_some("show"))} id="navbarNav">
                     <ul class="navbar-nav me-auto">
-                        <li class="nav-item">
-                            <Link<Route> to={Route::Home} classes="nav-link">
-                                {"Dashboard"}
-                            </Link<Route>>
-                        </li>
-                        <li class="nav-item">
-                            <Link<Route> to={Route::Snapshots} classes="nav-link">
-                                {"Snapshots"}
-                            </Link<Route>>
-                        </li>
-                        <li class="nav-item">
-                            <Link<Route> to={Route::Platforms} classes="nav-link">
-                                {"Platforms"}
-                            </Link<Route>>
-                        </li>
+                        <NavItem to={Route::Home} label="Dashboard" current={route == Some(Route::Home)} />
+                        <NavItem to={Route::Snapshots} label="Snapshots" current={route == Some(Route::Snapshots)} />
+                        <NavItem to={Route::Platforms} label="Platforms" current={route == Some(Route::Platforms)} />
                         if props.backend_mode {
-                            <li class="nav-item">
-                                <Link<Route> to={Route::Earnings} classes="nav-link">
-                                    {"Earnings"}
-                                </Link<Route>>
-                            </li>
-                            <li class="nav-item">
-                                <Link<Route> to={Route::Dividends} classes="nav-link">
-                                    {"Dividends"}
-                                </Link<Route>>
-                            </li>
+                            <NavItem to={Route::Earnings} label="Earnings" current={route == Some(Route::Earnings)} />
+                            <NavItem to={Route::Dividends} label="Dividends" current={route == Some(Route::Dividends)} />
                         }
                     </ul>
                     <ul class="navbar-nav">
@@ -97,5 +86,37 @@ pub fn navbar(props: &NavbarProps) -> Html {
                 </div>
             </div>
         </nav>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct NavItemProps {
+    to: Route,
+    label: &'static str,
+    current: bool,
+}
+
+#[function_component(NavItem)]
+fn nav_item(props: &NavItemProps) -> Html {
+    let anchor = use_node_ref();
+    {
+        let anchor = anchor.clone();
+        use_effect_with(props.current, move |current| {
+            if let Some(element) = anchor.cast::<web_sys::Element>() {
+                if *current {
+                    let _ = element.set_attribute("aria-current", "page");
+                } else {
+                    let _ = element.remove_attribute("aria-current");
+                }
+            }
+        });
+    }
+    html! {
+        <li class="nav-item">
+            <Link<Route> to={props.to.clone()} anchor_ref={anchor}
+                classes={classes!("nav-link", props.current.then_some("active"))}>
+                {props.label}
+            </Link<Route>>
+        </li>
     }
 }

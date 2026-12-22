@@ -67,7 +67,7 @@ pub fn home(props: &HomeProps) -> Html {
                                 <h2 class="h5">{"Net worth over time"}</h2>
                                 <NetWorthChart
                                     snapshots={snapshots.iter().map(|stored| (*stored).clone()).collect::<Vec<_>>()}
-                                    {currency}
+                                    {currency} theme={props.theme}
                                 />
                             </div>
                         </section>
@@ -77,7 +77,7 @@ pub fn home(props: &HomeProps) -> Html {
                             <div class="card-body">
                                 <h2 class="h5">{"Latest platform allocation"}</h2>
                                 if latest.snapshot.total_value_in_currency(currency).is_some() {
-                                    <AllocationChart snapshot={latest.snapshot.clone()} {currency} />
+                                    <AllocationChart snapshot={latest.snapshot.clone()} {currency} theme={props.theme} />
                                 } else {
                                     <p class="text-body-secondary">
                                         {"Allocation needs a value and exchange rate for every platform."}
@@ -251,7 +251,7 @@ fn snapshot_comparison(props: &ComparisonProps) -> Html {
                         <tbody>{for rows.iter().map(|row| comparison_row(row, show_cash_flows))}</tbody>
                     </table>
                 </div>
-                <p class="small text-body-secondary mt-2 mb-2">
+                <p class="dashboard-methodology small text-body-secondary mt-2 mb-2">
                     {"Contribution is the change in each platform’s CZK balance. Entries present on one date affect the total through snapshot coverage."}
                     if show_cash_flows {
                         {" Adjusted change removes FX and recorded cash flows, requires invested amounts to reconcile, and uses opening value for the percentage. Cash flows use closing exchange rates."}
@@ -329,7 +329,7 @@ fn comparison_row(row: &PlatformComparison<'_>, show_cash_flows: bool) -> Html {
     html! {
         <tr key={row.platform.to_owned()}>
             <th scope="row">
-                {row.platform}
+                <bdi>{row.platform}</bdi>
                 if !row.coverage.is_empty() {
                     <small class="d-block fw-normal text-body-secondary">{row.coverage}</small>
                 }
@@ -375,7 +375,7 @@ fn closing_holdings(closing: &StoredSnapshot) -> Html {
                             let gain = value.zip(invested).and_then(|(value, invested)| value.checked_sub(invested));
                             html! {
                                 <tr>
-                                    <th scope="row">{format!("{} ({})", entry.platform, entry.currency)}</th>
+                                    <th scope="row" class="platform-name"><bdi>{&entry.platform}</bdi>{format!(" ({})", entry.currency)}</th>
                                     <td class="amount">{amount(invested)}</td>
                                     <td class="amount">{amount(value)}</td>
                                     {change_cell(gain, signed_amount)}
