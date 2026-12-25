@@ -35,7 +35,7 @@ pub struct CashFlowInput {
     pub amount: String,
 }
 
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SnapshotTiming {
     /// The transaction is included in a snapshot taken on the same date.
@@ -48,6 +48,23 @@ pub enum SnapshotTiming {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateCashFlowTiming {
+    /// Stable source ID returned by list_cash_flows.
+    pub source_id: String,
+    /// Saved timing returned by list_cash_flows.
+    pub expected_snapshot_timing: SnapshotTiming,
+    /// Corrected same-day snapshot inclusion.
+    pub snapshot_timing: SnapshotTiming,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct UpdatedCashFlowTiming {
+    /// Whether this request changed the stored timing.
+    pub changed: bool,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct RecordedCashFlows {
     pub inserted: usize,
     pub already_recorded: usize,
@@ -57,6 +74,10 @@ pub struct RecordedCashFlows {
 pub struct CashFlowRecord {
     pub source_id: String,
     pub date: String,
+    /// Saved rule for whether a snapshot dated on the transaction date includes the flow.
+    /// Older Worthly APIs omit this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snapshot_timing: Option<SnapshotTiming>,
     /// This transaction falls on a comparison boundary with unknown same-day inclusion.
     pub uncertain_boundary: bool,
     pub platform: String,

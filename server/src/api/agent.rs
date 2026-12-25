@@ -22,7 +22,10 @@ use crate::{
         SnapshotGuard, Status, ValuationInput,
     },
     analytics::{PortfolioOverview, SnapshotComparison},
-    cash_flows::{CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows},
+    cash_flows::{
+        CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows, UpdateCashFlowTiming,
+        UpdatedCashFlowTiming,
+    },
     dividends::{DividendPage, DividendQuery, DividendSummary, RecordDividends, RecordedDividends},
     portfolio::earnings::{EarningsEntry, EarningsRecord},
     snapshots::{
@@ -57,6 +60,10 @@ pub(super) fn router(state: AppState) -> Router {
             get(list_cash_flows)
                 .post(record_cash_flows)
                 .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route(
+            "/cash-flows/timing",
+            axum::routing::put(update_cash_flow_timing),
         )
         .route(
             "/dividends",
@@ -246,6 +253,17 @@ async fn record_cash_flows(
 ) -> Result<Json<RecordedCashFlows>, ApiError> {
     let (tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
     Ok(Json(cash_flows::record(tx, portfolio_id, request).await?))
+}
+
+async fn update_cash_flow_timing(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateCashFlowTiming>,
+) -> Result<Json<UpdatedCashFlowTiming>, ApiError> {
+    let (tx, portfolio_id) = authorize(&state.pool, &headers, true).await?;
+    Ok(Json(
+        cash_flows::update_timing(tx, portfolio_id, request).await?,
+    ))
 }
 
 async fn record_dividends(
