@@ -10,15 +10,58 @@ use sqlx::{MySql, MySqlConnection, Transaction};
 use super::{amount, invalid, owner, parse_date, positive_id, ApiError, AppState};
 use crate::cash_flows::{
     CashFlowInput, CashFlowPeriod, CashFlowRange, CashFlowRecord, RecordCashFlows,
-    RecordedCashFlows, SnapshotTiming,
+    RecordedCashFlows, SnapshotTiming, UpdateCashFlowTiming, UpdatedCashFlowTiming,
 };
+
+#[derive(PartialEq, sqlx::FromRow)]
+struct FlowTiming {
+    occurred_on: NaiveDate,
+    effective_on: NaiveDate,
+    boundary_known: bool,
+}
+
+impl FlowTiming {
+    fn new(occurred_on: NaiveDate, timing: SnapshotTiming) -> Result<Self, ApiError> {
+        let effective_on = match timing {
+            SnapshotTiming::NextDay => occurred_on
+                .succ_opt()
+                .filter(|date| date.to_string().len() == 10)
+                .ok_or_else(|| invalid("The effective cash flow date is out of range."))?,
+            _ => occurred_on,
+        };
+        Ok(Self {
+            occurred_on,
+            effective_on,
+            boundary_known: timing != SnapshotTiming::Unknown,
+        })
+    }
+
+    fn snapshot_timing(&self) -> SnapshotTiming {
+        if !self.boundary_known {
+            SnapshotTiming::Unknown
+        } else if self.effective_on > self.occurred_on {
+            SnapshotTiming::NextDay
+        } else {
+            SnapshotTiming::SameDay
+        }
+    }
+}
 
 #[derive(PartialEq, sqlx::FromRow)]
 struct Entry {
     account_id: u64,
-    occurred_on: NaiveDate,
-    effective_on: NaiveDate,
-    boundary_known: bool,
+    #[sqlx(flatten)]
+    timing: FlowTiming,
+    currency: String,
+    amount: Decimal,
+}
+
+#[derive(sqlx::FromRow)]
+struct ListedFlow {
+    source_id: String,
+    #[sqlx(flatten)]
+    timing: FlowTiming,
+    platform: String,
     currency: String,
     amount: Decimal,
 }
@@ -46,10 +89,9 @@ pub(super) async fn list(
         return Err(invalid("The opening date must precede the closing date."));
     }
 
-    let rows: Vec<(String, NaiveDate, bool, String, String, Decimal)> = sqlx::query_as(
-        "SELECT f.source_id, f.occurred_on,
-                (NOT f.boundary_known AND f.occurred_on IN (?, ?)),
-                a.name, f.currency, f.amount
+    let rows: Vec<ListedFlow> = sqlx::query_as(
+        "SELECT f.source_id, f.occurred_on, f.effective_on, f.boundary_known,
+                a.name AS platform, f.currency, f.amount
          FROM cash_flows f
          JOIN tracked_accounts a ON a.portfolio_id = f.portfolio_id AND a.id = f.account_id
          WHERE f.portfolio_id = ?
@@ -57,8 +99,6 @@ pub(super) async fn list(
                 OR (NOT f.boundary_known AND f.occurred_on = ?))
          ORDER BY f.occurred_on DESC, f.source_id",
     )
-    .bind(from)
-    .bind(through)
     .bind(portfolio_id)
     .bind(from)
     .bind(through)
@@ -78,16 +118,20 @@ pub(super) async fn list(
     .await?;
     let cash_flows = rows
         .into_iter()
-        .map(
-            |(source_id, date, uncertain_boundary, platform, currency, amount)| CashFlowRecord {
-                source_id,
+        .map(|flow| {
+            let date = flow.timing.occurred_on;
+            let snapshot_timing = flow.timing.snapshot_timing();
+            CashFlowRecord {
+                source_id: flow.source_id,
                 date: date.to_string(),
-                uncertain_boundary,
-                platform,
-                currency,
-                amount: amount.normalize().to_string(),
-            },
-        )
+                snapshot_timing: Some(snapshot_timing),
+                uncertain_boundary: snapshot_timing == SnapshotTiming::Unknown
+                    && (date == from || date == through),
+                platform: flow.platform,
+                currency: flow.currency,
+                amount: flow.amount.normalize().to_string(),
+            }
+        })
         .collect();
     Ok(CashFlowPeriod {
         cash_flows,
@@ -124,9 +168,9 @@ pub(super) async fn record(
         .bind(portfolio_id)
         .bind(entry.account_id)
         .bind(&source_id)
-        .bind(entry.occurred_on)
-        .bind(entry.effective_on)
-        .bind(entry.boundary_known)
+        .bind(entry.timing.occurred_on)
+        .bind(entry.timing.effective_on)
+        .bind(entry.timing.boundary_known)
         .bind(&entry.currency)
         .bind(entry.amount)
         .execute(&mut *tx)
@@ -165,34 +209,76 @@ pub(super) async fn record(
     })
 }
 
-fn parse_entry(input: CashFlowInput) -> Result<(String, Entry), ApiError> {
-    if input.source_id.is_empty()
-        || input.source_id.trim() != input.source_id
-        || input.source_id.chars().count() > 191
-        || input.source_id.chars().any(char::is_control)
+pub(super) async fn update_timing(
+    mut tx: Transaction<'_, MySql>,
+    portfolio_id: u64,
+    request: UpdateCashFlowTiming,
+) -> Result<UpdatedCashFlowTiming, ApiError> {
+    validate_source_id(&request.source_id)?;
+    let saved: FlowTiming = sqlx::query_as(
+        "SELECT occurred_on, effective_on, boundary_known FROM cash_flows
+         WHERE portfolio_id = ? AND source_id = ? FOR UPDATE",
+    )
+    .bind(portfolio_id)
+    .bind(&request.source_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "Cash flow not found in this portfolio.",
+        )
+    })?;
+
+    let current = saved.snapshot_timing();
+    let changed = current != request.snapshot_timing;
+    if changed {
+        if current != request.expected_snapshot_timing {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "The cash flow timing changed. List cash flows before retrying.",
+            ));
+        }
+        let timing = FlowTiming::new(saved.occurred_on, request.snapshot_timing)?;
+        sqlx::query(
+            "UPDATE cash_flows SET effective_on = ?, boundary_known = ?
+             WHERE portfolio_id = ? AND source_id = ?",
+        )
+        .bind(timing.effective_on)
+        .bind(timing.boundary_known)
+        .bind(portfolio_id)
+        .bind(&request.source_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(UpdatedCashFlowTiming { changed })
+}
+
+fn validate_source_id(source_id: &str) -> Result<(), ApiError> {
+    if source_id.is_empty()
+        || source_id.trim() != source_id
+        || source_id.chars().count() > 191
+        || source_id.chars().any(char::is_control)
     {
         return Err(invalid(
             "Supply a cash flow source ID of up to 191 characters.",
         ));
     }
+    Ok(())
+}
+
+fn parse_entry(input: CashFlowInput) -> Result<(String, Entry), ApiError> {
+    validate_source_id(&input.source_id)?;
     if !matches!(input.currency.as_str(), "CZK" | "EUR" | "USD") {
         return Err(invalid("Use CZK, EUR, or USD for each cash flow."));
     }
-    let occurred_on = parse_date(&input.date)?;
-    let effective_on = match input.snapshot_timing {
-        SnapshotTiming::NextDay => occurred_on
-            .succ_opt()
-            .filter(|date| date.to_string().len() == 10)
-            .ok_or_else(|| invalid("The effective cash flow date is out of range."))?,
-        _ => occurred_on,
-    };
+    let timing = FlowTiming::new(parse_date(&input.date)?, input.snapshot_timing)?;
     Ok((
         input.source_id,
         Entry {
             account_id: positive_id(&input.account_id)?,
-            occurred_on,
-            effective_on,
-            boundary_known: !matches!(input.snapshot_timing, SnapshotTiming::Unknown),
+            timing,
             currency: input.currency,
             amount: amount(&input.amount)?,
         },

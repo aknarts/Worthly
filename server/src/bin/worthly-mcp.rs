@@ -20,7 +20,10 @@ use worthly_server::agent::{
 
 use worthly_server::{
     analytics::{PortfolioOverview, SnapshotComparison},
-    cash_flows::{CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows},
+    cash_flows::{
+        CashFlowPeriod, CashFlowRange, RecordCashFlows, RecordedCashFlows, UpdateCashFlowTiming,
+        UpdatedCashFlowTiming,
+    },
     dividends::{DividendPage, DividendQuery, DividendSummary, RecordDividends, RecordedDividends},
     portfolio::earnings::{EarningsEntry, EarningsRecord},
 };
@@ -223,7 +226,7 @@ impl WorthlyMcp {
     }
 
     #[tool(
-        description = "List dated cash flows for a snapshot comparison. Give the opening date as from and the closing date as through. Reports transactions with unclear same-day timing separately through uncertain_boundary.",
+        description = "List dated cash flows for a snapshot comparison, including the saved snapshot_timing. Give the opening date as from and the closing date as through. uncertain_boundary flags flows with unclear inclusion on either snapshot date.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_cash_flows(
@@ -254,6 +257,27 @@ impl WorthlyMcp {
         response(
             self.client
                 .post(format!("{}/cash-flows", self.base))
+                .json(&request),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Correct when a saved cash flow is reflected in snapshots. Get its source ID and current snapshot_timing from list_cash_flows. Use same_day when the snapshot on the transaction date includes it, next_day when it excludes it, or unknown when inclusion is unclear.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_cash_flow_timing(
+        &self,
+        Parameters(request): Parameters<UpdateCashFlowTiming>,
+    ) -> ToolResult<UpdatedCashFlowTiming> {
+        response(
+            self.client
+                .put(format!("{}/cash-flows/timing", self.base))
                 .json(&request),
         )
         .await

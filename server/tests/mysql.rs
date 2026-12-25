@@ -243,14 +243,36 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     let flows = response["cash_flows"].as_array().unwrap();
     assert_eq!(flows.len(), 3);
     assert_eq!(flows[0]["amount"], "-5");
+    assert_eq!(flows[0]["snapshot_timing"], "same_day");
     assert_eq!(flows[1]["uncertain_boundary"], true);
+    assert_eq!(flows[1]["snapshot_timing"], "unknown");
     assert_eq!(flows[2]["source_id"], "deferred");
     assert_eq!(flows[2]["date"], "2024-01-01");
     assert_eq!(flows[2]["amount"], "25.125");
+    assert_eq!(flows[2]["snapshot_timing"], "next_day");
     assert_eq!(
-        other_client.tool("list_cash_flows", range).await["cash_flows"],
+        other_client.tool("list_cash_flows", range.clone()).await["cash_flows"],
         json!([])
     );
+    let update = json!({
+        "source_id": "deferred", "expected_snapshot_timing": "next_day", "snapshot_timing": "same_day"
+    });
+    reader
+        .assert_tool_error(
+            "update_cash_flow_timing",
+            update.clone(),
+            "read access only",
+        )
+        .await;
+    other_client
+        .assert_tool_error("update_cash_flow_timing", update.clone(), "not found")
+        .await;
+    assert_eq!(
+        writer.tool("update_cash_flow_timing", update).await["changed"],
+        true
+    );
+    let response = reader.tool("list_cash_flows", range).await;
+    assert_eq!(response["cash_flows"], json!([flows[0], flows[1]]));
     let large_batch = (0..500)
         .map(|row| {
             flow(
@@ -273,6 +295,7 @@ async fn mcp_can_fill_current_and_historical_status_and_enforces_credential_scop
     for name in [
         "list_cash_flows",
         "record_cash_flows",
+        "update_cash_flow_timing",
         "change_platforms",
         "replace_snapshot",
         "delete_snapshot",
@@ -536,12 +559,51 @@ async fn verify_portfolio_parity(
             "record_cash_flows",
             json!({"cash_flows": [{
                 "source_id": "comparison-testing", "account_id": account.to_string(),
-                "date": closing, "currency": "USD", "amount": "20"
+                "date": closing, "currency": "USD", "amount": "20", "snapshot_timing": "unknown"
             }]}),
         )
         .await;
 
     let range = json!({"from": opening, "through": closing});
+    let comparison = reader.tool("compare_snapshots", range.clone()).await;
+    let row = &comparison["platforms"][0];
+    assert!(row["net_cash_flows"].is_null());
+    assert!(row["adjusted_change"].is_null());
+
+    let update = json!({
+        "source_id": "comparison-testing",
+        "expected_snapshot_timing": "unknown",
+        "snapshot_timing": "same_day"
+    });
+    assert_eq!(
+        writer.tool("update_cash_flow_timing", update.clone()).await["changed"],
+        true
+    );
+    assert_eq!(
+        writer.tool("update_cash_flow_timing", update).await["changed"],
+        false
+    );
+    writer
+        .assert_tool_error(
+            "update_cash_flow_timing",
+            json!({
+                "source_id": "comparison-testing",
+                "expected_snapshot_timing": "unknown",
+                "snapshot_timing": "next_day"
+            }),
+            "timing changed",
+        )
+        .await;
+    let response = reader.tool("list_cash_flows", range.clone()).await;
+    assert_eq!(
+        response["cash_flows"],
+        json!([{
+            "source_id": "comparison-testing", "date": closing,
+            "platform": "Synthetic account", "currency": "USD", "amount": "20",
+            "snapshot_timing": "same_day", "uncertain_boundary": false
+        }])
+    );
+
     let comparison = reader.tool("compare_snapshots", range.clone()).await;
     assert_eq!(comparison["value_change"], "1125");
     let row = &comparison["platforms"][0];

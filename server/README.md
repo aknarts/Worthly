@@ -45,6 +45,7 @@ GRANT SELECT, DELETE ON worthly.sessions TO 'worthly_owner'@'localhost';
 GRANT SELECT, INSERT ON worthly.dividends TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT ON worthly.dividend_source_links TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT ON worthly.cash_flows TO 'worthly_app'@'localhost';
+GRANT UPDATE (effective_on, boundary_known) ON worthly.cash_flows TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON worthly.earnings TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON worthly.earnings_settings TO 'worthly_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON worthly.trading212_connections TO 'worthly_app'@'localhost';
@@ -108,7 +109,8 @@ On another machine, set `WORTHLY_MCP_API_ORIGIN` to the private HTTPS origin tha
 | `list_dividends` | Read raw payments newest first, optionally by date range and account. Pass `next_before` as `before` with the same filters to continue. |
 | `get_dividend_summary` | Read the CZK dividend chart totals, timeline, top tickers, and missing-rate counts. |
 | `record_cash_flows` | Append up to 500 signed deposits or withdrawals in one transaction. |
-| `list_cash_flows` | Read input money and withdrawals effective between two snapshot dates, with uncertain same-day timing flagged. |
+| `list_cash_flows` | Read deposits and withdrawals between two snapshot dates, including their saved timing and any uncertainty at those dates. |
+| `update_cash_flow_timing` | Change the saved timing of one existing cash flow by source ID and expected current timing. |
 | `list_earnings` | Read monthly payroll records newest first, including each record's ID and revision. |
 | `create_earnings` | Add one payroll record for a month and currency. |
 | `replace_earnings` | Replace a complete payroll record using its ID and current revision. |
@@ -123,7 +125,9 @@ Use a stable `source_id` per account, such as a broker transaction ID or a stabl
 
 The loopback agent API records up to 500 cash flows per transaction with `POST /agent/cash-flows`. The JSON object contains a `cash_flows` array with `source_id`, `account_id`, `date`, `currency`, and `amount` per entry. Give each source entry a stable ID unique within the portfolio. Use positive decimal strings for deposits and negative strings for withdrawals. An exact replay leaves existing records in place. A conflict rejects the batch.
 
-`GET /agent/cash-flows?from=YYYY-MM-DD&through=YYYY-MM-DD` lists activity effective after the opening snapshot and through the closing snapshot. The optional `snapshot_timing` field defaults to `same_day`. Use `next_day` if a same-day snapshot excluded the transaction. Use `unknown` when its inclusion in a same-day snapshot is unclear. The original transaction date is preserved in each case.
+`GET /agent/cash-flows?from=YYYY-MM-DD&through=YYYY-MM-DD` lists activity effective after the opening snapshot and through the closing snapshot. Each row includes its saved `snapshot_timing` and an `uncertain_boundary` flag when same-day inclusion is unknown at either end of the comparison. When recording a flow, `snapshot_timing` defaults to `same_day`. Use `next_day` if a same-day snapshot excluded the transaction. Use `unknown` when its inclusion in a same-day snapshot is unclear.
+
+To correct a saved flow, call `update_cash_flow_timing` or send `PUT /agent/cash-flows/timing` with its `source_id`, the `expected_snapshot_timing` from the last read, and the desired `snapshot_timing`. The update requires a write credential and preserves the original transaction date, amount, currency, account, and source ID. If the desired timing is already saved, the response is `{"changed":false}`. If the saved timing differs from both the expected and desired values, read it again before retrying.
 
 Dividend charts use each payment date to report gross totals in CZK. The backend first checks the portfolio's saved rates for that date. It caches the public ECB reference history for other conversions and uses the latest common observation on or before the payment date, up to seven days earlier. The ECB download uses a fixed public URL. Chart totals flag payments whose rate is unavailable.
 
@@ -146,6 +150,8 @@ For saved connections, generate a random 32-byte encryption key on the server an
 The Worthly backend calls the [Trading 212 paid dividends endpoint](https://docs.trading212.com/api/historical-events/dividends). A completed preview is available in your browser session for ten minutes. Worthly calculates gross from the per-share amount and quantity in the instrument currency, retains the broker's payment date, and leaves withholding unknown. Broker references make repeated imports safe.
 
 ## Upgrade and recover
+
+For cash-flow timing edits, existing installations need the column-level `UPDATE (effective_on, boundary_known)` grant shown above for their runtime account. This change uses the existing cash-flow table. Update the API and rebuild or replace the `worthly-mcp` executable used by each client to expose the new tool.
 
 Take a verified backup before applying new migrations and keep application writes paused until they succeed. The command applies pending versions and checks previously applied migrations against their recorded checksums. Add a new migration for a schema change.
 
