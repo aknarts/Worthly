@@ -179,7 +179,18 @@ pub struct Status {
     pub id: Option<String>,
     pub revision: Option<String>,
     pub valuations: Vec<ValuationInput>,
+    /// Ledger-derived invested amounts for display. Saved amounts are in valuations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invested_from_cash_flows: Vec<CashFlowInvestedAmount>,
     pub exchange_rates: Vec<RateInput>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct CashFlowInvestedAmount {
+    pub account_id: String,
+    pub currency: String,
+    /// Exact amount, or null if a cash flow has unresolved snapshot timing.
+    pub amount: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

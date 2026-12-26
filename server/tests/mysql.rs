@@ -545,7 +545,7 @@ async fn verify_portfolio_parity(
     let opening = "2024-02-01";
     let closing = "2024-03-01";
     for (date, value, invested, rate) in
-        [(opening, "100", "80", "20"), (closing, "125", "100", "25")]
+        [(opening, "100", "80", "20"), (closing, "125", "80", "25")]
     {
         writer.tool("save_status", json!({
             "date": date,
@@ -569,6 +569,12 @@ async fn verify_portfolio_parity(
     let row = &comparison["platforms"][0];
     assert!(row["net_cash_flows"].is_null());
     assert!(row["adjusted_change"].is_null());
+    let unresolved = reader.tool("get_status", json!({"date": closing})).await;
+    assert_eq!(unresolved["valuations"][0]["invested_amount"], "80");
+    assert_eq!(
+        unresolved["invested_from_cash_flows"],
+        json!([{"account_id": account.to_string(), "currency": "USD", "amount": null}])
+    );
 
     let update = json!({
         "source_id": "comparison-testing",
@@ -611,6 +617,13 @@ async fn verify_portfolio_parity(
     assert_eq!(row["net_cash_flows"], "500");
     assert_eq!(row["adjusted_change"], "125");
     assert_eq!(row["adjusted_change_percent"], "6.25");
+    let rolled = reader.tool("get_status", json!({"date": closing})).await;
+    assert_eq!(rolled["valuations"][0]["invested_amount"], "80");
+    assert_eq!(rolled["revision"], unresolved["revision"]);
+    assert_eq!(
+        rolled["invested_from_cash_flows"],
+        json!([{"account_id": account.to_string(), "currency": "USD", "amount": "100"}])
+    );
     other
         .assert_tool_error("compare_snapshots", range, "not found")
         .await;

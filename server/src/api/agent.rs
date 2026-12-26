@@ -12,14 +12,14 @@ use sqlx::{MySql, MySqlPool, Transaction};
 use std::collections::HashSet;
 
 use super::{
-    amount, analytics, cash_flows, dividend_summary, dividends, earnings, invalid, parse_date,
-    portfolio, positive_id, private_response, ApiError, AppState,
+    amount, analytics, cash_flows, dividend_summary, dividends, earnings, invalid, invested,
+    parse_date, portfolio, positive_id, private_response, ApiError, AppState,
 };
 use crate::{
     agent::{
-        token_digest, Completed, DateRange, Dates, EarningsRecords, PlatformChange, Platforms,
-        RateInput, ReplaceEarnings, ReplaceSnapshot, SaveStatus, Saved, SnapshotDate,
-        SnapshotGuard, Status, ValuationInput,
+        token_digest, CashFlowInvestedAmount, Completed, DateRange, Dates, EarningsRecords,
+        PlatformChange, Platforms, RateInput, ReplaceEarnings, ReplaceSnapshot, SaveStatus, Saved,
+        SnapshotDate, SnapshotGuard, Status, ValuationInput,
     },
     analytics::{PortfolioOverview, SnapshotComparison},
     cash_flows::{
@@ -335,12 +335,28 @@ async fn get_status(
         id: None,
         revision: None,
         valuations: Vec::new(),
+        invested_from_cash_flows: Vec::new(),
         exchange_rates: Vec::new(),
     };
     if let Some((id, revision)) = row {
         let data = snapshots::read_details(&mut tx, id, date).await?;
+        let invested = invested::load(&mut tx, portfolio_id, Some(date)).await?;
         status.id = Some(id.to_string());
         status.revision = Some(revision.to_string());
+        status.invested_from_cash_flows = data
+            .valuations
+            .iter()
+            .filter_map(|value| {
+                let calculated = invested.get(&(date, value.account_id, value.currency))?;
+                Some(CashFlowInvestedAmount {
+                    account_id: value.account_id.to_string(),
+                    currency: value.currency.code().into(),
+                    amount: calculated
+                        .amount
+                        .map(|amount| amount.normalize().to_string()),
+                })
+            })
+            .collect();
         status.valuations = data
             .valuations
             .into_iter()

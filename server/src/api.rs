@@ -6,6 +6,7 @@ mod dividend_import;
 mod dividend_summary;
 mod dividends;
 mod earnings;
+mod invested;
 mod portfolio;
 
 use axum::{

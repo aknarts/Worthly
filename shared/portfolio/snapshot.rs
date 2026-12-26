@@ -13,11 +13,20 @@ pub struct PlatformEntry {
     /// Amount invested in native currency
     #[serde(serialize_with = "rust_decimal::serde::str_option::serialize")]
     pub invested_amount: Option<Decimal>,
+    /// Ledger-derived display value supplied by the backend, never submitted as a saved amount.
+    #[serde(default, skip_serializing)]
+    pub invested_from_cash_flows: Option<InvestedFromCashFlows>,
     /// Current value in native currency
     #[serde(serialize_with = "rust_decimal::serde::str_option::serialize")]
     pub current_value_amount: Option<Decimal>,
     /// Native currency of this platform
     pub currency: Currency,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct InvestedFromCashFlows {
+    #[serde(serialize_with = "rust_decimal::serde::str_option::serialize")]
+    pub amount: Option<Decimal>,
 }
 
 impl PlatformEntry {
@@ -31,20 +40,26 @@ impl PlatformEntry {
         Self {
             platform: platform.into(),
             invested_amount: Some(invested_amount),
+            invested_from_cash_flows: None,
             current_value_amount: Some(current_value_amount),
             currency,
         }
     }
 
+    pub fn effective_invested_amount(&self) -> Option<Decimal> {
+        self.invested_from_cash_flows
+            .map_or(self.invested_amount, |investment| investment.amount)
+    }
+
     /// Get profit/loss in native currency
     pub fn profit_loss(&self) -> Option<Decimal> {
         self.current_value_amount?
-            .checked_sub(self.invested_amount?)
+            .checked_sub(self.effective_invested_amount()?)
     }
 
     /// Get profit/loss percentage
     pub fn profit_loss_percent(&self) -> Option<Decimal> {
-        let invested = self.invested_amount?;
+        let invested = self.effective_invested_amount()?;
         let gain = self.profit_loss()?;
         if invested > Decimal::ZERO {
             gain.checked_div(invested)?.checked_mul(Decimal::from(100))
@@ -59,7 +74,7 @@ impl PlatformEntry {
         target_currency: Currency,
         rates: &[ExchangeRate],
     ) -> Option<Decimal> {
-        self.convert_amount(self.invested_amount?, target_currency, rates)
+        self.convert_amount(self.effective_invested_amount()?, target_currency, rates)
     }
 
     /// Convert current value to target currency using exchange rates
@@ -158,6 +173,23 @@ impl PortfolioSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_a_loaded_entry_keeps_the_saved_amount() {
+        let entry: PlatformEntry = serde_json::from_value(serde_json::json!({
+            "platform": "Synthetic",
+            "invested_amount": "100",
+            "invested_from_cash_flows": {"amount": "125"},
+            "current_value_amount": "130",
+            "currency": "CZK"
+        }))
+        .unwrap();
+        assert_eq!(entry.effective_invested_amount(), Some(Decimal::from(125)));
+        assert_eq!(entry.profit_loss(), Some(Decimal::from(5)));
+        let saved = serde_json::to_value(entry).unwrap();
+        assert_eq!(saved["invested_amount"], "100");
+        assert!(saved.get("invested_from_cash_flows").is_none());
+    }
     use std::str::FromStr;
 
     #[test]

@@ -92,6 +92,8 @@ pub struct SnapshotFormProps {
     /// Permit third-party exchange rate lookups in browser storage mode.
     #[prop_or(true)]
     pub lookup_rates: bool,
+    #[prop_or_default]
+    pub derive_invested: bool,
     /// Function to check if a snapshot exists for a given date (returns true if exists)
     pub date_exists: Rc<dyn Fn(NaiveDate, bool) -> bool>, // (date, is_editing) -> bool
     /// All existing snapshots (for calculating average exchange rates)
@@ -104,11 +106,20 @@ impl PartialEq for SnapshotFormProps {
         self.snapshot == other.snapshot
             && self.platforms == other.platforms
             && self.lookup_rates == other.lookup_rates
+            && self.derive_invested == other.derive_invested
             && self.all_snapshots == other.all_snapshots
             && self.on_submit == other.on_submit
             && self.on_cancel == other.on_cancel
             && Rc::ptr_eq(&self.date_exists, &other.date_exists)
     }
+}
+
+fn blank_entry(derive_invested: bool) -> PlatformEntry {
+    let mut entry = PlatformEntry::new("", Decimal::ZERO, Decimal::ZERO, Currency::CZK);
+    if derive_invested {
+        entry.invested_amount = None;
+    }
+    entry
 }
 
 #[function_component(SnapshotForm)]
@@ -129,14 +140,7 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
             .as_ref()
             .map(|snapshot| snapshot.entries.clone())
             .filter(|entries| !entries.is_empty())
-            .unwrap_or_else(|| {
-                vec![PlatformEntry::new(
-                    "",
-                    Decimal::ZERO,
-                    Decimal::ZERO,
-                    Currency::CZK,
-                )]
-            })
+            .unwrap_or_else(|| vec![blank_entry(props.derive_invested)])
             .into_iter()
             .enumerate()
             .collect::<Vec<_>>()
@@ -280,14 +284,12 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
     let on_add_entry = {
         let entries = entries.clone();
         let platform_to_focus = platform_to_focus.clone();
+        let derive_invested = props.derive_invested;
         Callback::from(move |_| {
             let mut rows = (*entries).clone();
             let mut key = next_entry_key.borrow_mut();
             *platform_to_focus.borrow_mut() = Some(rows.len());
-            rows.push((
-                *key,
-                PlatformEntry::new("", Decimal::ZERO, Decimal::ZERO, Currency::CZK),
-            ));
+            rows.push((*key, blank_entry(derive_invested)));
             *key += 1;
             entries.set(rows);
         })
@@ -484,11 +486,18 @@ pub fn snapshot_form(props: &SnapshotFormProps) -> Html {
                     // Platform entries
                     <div class="mb-3">
                         <h2 class="h5">{"Platform entries"}</h2>
+                        if props.derive_invested {
+                            <p class="form-text">{"Leave Invested blank to use recorded cash flows from the last saved amount."}</p>
+                        }
                         {for entries.iter().enumerate().map(|(index, (key, entry))| {
+                            let mut entry = entry.clone();
+                            if props.snapshot.as_ref().map(|snapshot| snapshot.date) != date {
+                                entry.invested_from_cash_flows = None;
+                            }
                             html! {
                                 <PlatformEntryRow
                                     key={key.to_string()}
-                                    entry={entry.clone()}
+                                    entry={entry}
                                     index={index}
                                     on_change={on_entry_change.clone()}
                                     on_remove={on_entry_remove.clone()}

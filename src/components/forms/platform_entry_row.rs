@@ -34,6 +34,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
             let select: HtmlSelectElement = e.target_unchecked_into();
             let new_entry = PlatformEntry {
                 platform: select.value(),
+                invested_from_cash_flows: None,
                 ..entry.clone()
             };
             on_change.emit((index, new_entry));
@@ -48,6 +49,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
             let currency = Currency::from_code(&select.value());
             let new_entry = PlatformEntry {
                 currency,
+                invested_from_cash_flows: None,
                 ..entry.clone()
             };
             on_change.emit((index, new_entry));
@@ -60,6 +62,7 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
         Callback::from(move |value: Option<Decimal>| {
             let new_entry = PlatformEntry {
                 invested_amount: value,
+                invested_from_cash_flows: None,
                 ..entry.clone()
             };
             on_change.emit((index, new_entry));
@@ -136,6 +139,12 @@ pub fn platform_entry_row(props: &PlatformEntryRowProps) -> Html {
                 <div class="col-sm-6 col-xl-3">
                     <CurrencyInput value={entry.invested_amount} on_change={on_invested_change}
                         label="Invested" placeholder="Unknown" id={format!("invested-{index}")} />
+                    if let Some(investment) = entry.invested_from_cash_flows {
+                        <div class="form-text">{investment.amount.map_or_else(
+                            || "Invested from cash flows is unavailable".to_owned(),
+                            |amount| format!("{:.2} {} from cash flows", amount, entry.currency),
+                        )}</div>
+                    }
                 </div>
                 <div class="col-sm-6 col-xl-3">
                     <CurrencyInput value={entry.current_value_amount} on_change={on_current_value_change}

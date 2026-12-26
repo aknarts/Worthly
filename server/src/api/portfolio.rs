@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{MySql, MySqlConnection, Transaction};
 use std::collections::HashMap;
 
-use super::{owner, ApiError, AppState, Owner};
+use super::{invested, owner, ApiError, AppState, Owner};
 use crate::{
     agent::{PlatformChange, PlatformSettings},
-    portfolio::PlatformConfig,
+    portfolio::{InvestedFromCashFlows, PlatformConfig},
     snapshots::{
         self, Currency, ExchangeRate, SnapshotData, SnapshotVersion, Snapshots, Valuation,
     },
@@ -33,6 +33,8 @@ struct Entry {
     currency: Currency,
     #[serde(with = "rust_decimal::serde::str_option")]
     invested_amount: Option<Decimal>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    invested_from_cash_flows: Option<InvestedFromCashFlows>,
     #[serde(with = "rust_decimal::serde::str_option")]
     current_value_amount: Option<Decimal>,
 }
@@ -79,8 +81,15 @@ async fn load_portfolio(
         .iter()
         .map(|account| (account.id, &account.name))
         .collect::<HashMap<_, _>>();
-    let mut snapshots = Vec::new();
-    for (version, data) in snapshots::list(tx, owner.portfolio_id).await? {
+    let history = snapshots::list(tx, owner.portfolio_id).await?;
+    let invested = invested::load(
+        tx,
+        owner.portfolio_id,
+        history.first().map(|(_, data)| data.date),
+    )
+    .await?;
+    let mut snapshots = Vec::with_capacity(history.len());
+    for (version, data) in history {
         let entries = data
             .valuations
             .into_iter()
@@ -92,6 +101,9 @@ async fn load_portfolio(
                     .clone(),
                     currency: valuation.currency,
                     invested_amount: valuation.invested_amount.map(|amount| amount.normalize()),
+                    invested_from_cash_flows: invested
+                        .get(&(data.date, valuation.account_id, valuation.currency))
+                        .copied(),
                     current_value_amount: valuation.balance.map(|amount| amount.normalize()),
                 })
             })
