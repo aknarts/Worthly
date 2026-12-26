@@ -132,6 +132,7 @@ pub fn edit(props: &EditProps) -> Html {
                         on_cancel={on_cancel}
                         platforms={platforms}
                         lookup_rates={!portfolio.handle.connected_mode}
+                        derive_invested={portfolio.handle.connected_mode}
                         date_exists={date_exists.clone()}
                         all_snapshots={portfolio.handle.snapshots().iter().map(|s| s.snapshot.clone()).collect::<Vec<_>>()}
                     />

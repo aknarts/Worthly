@@ -84,7 +84,7 @@ impl WorthlyMcp {
     }
 
     #[tool(
-        description = "Read the native balances, invested amounts, historical rates, and revision for one date. A null revision means there is no snapshot for that date.",
+        description = "Read native balances, saved invested amounts, invested amounts calculated from cash flows, rates, and revision for one date. A null revision means there is no snapshot for that date.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_status(&self, Parameters(date): Parameters<SnapshotDate>) -> ToolResult<Status> {

@@ -11,4 +11,4 @@ pub use comparison::{
 pub use currency::Currency;
 pub use exchange::ExchangeRate;
 pub use platform::{AssetType, PlatformConfig};
-pub use snapshot::{PlatformEntry, PortfolioSnapshot};
+pub use snapshot::{InvestedFromCashFlows, PlatformEntry, PortfolioSnapshot};

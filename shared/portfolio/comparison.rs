@@ -180,7 +180,7 @@ impl PlatformPeriod<'_> {
                     .iter()
                     .filter(|entry| entry.currency == currency)
                     .try_fold(Decimal::ZERO, |total, entry| {
-                        total.checked_add(entry.invested_amount?)
+                        total.checked_add(entry.effective_invested_amount()?)
                     })
             };
             let net_flows = self

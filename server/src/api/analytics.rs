@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use rust_decimal::Decimal;
 use sqlx::{MySql, Transaction};
 
-use super::{cash_flows, invalid, parse_date, ApiError};
+use super::{cash_flows, invalid, invested, parse_date, ApiError};
 use crate::{
     analytics::{
         Allocation, LatestPortfolio, NetWorthPoint, PlatformMovement, PortfolioOverview,
@@ -26,8 +26,15 @@ pub(super) async fn overview(
     let names = names(tx, portfolio_id).await?;
     let mut history = Vec::new();
     let mut latest = None;
-    for (_, data) in snapshots::list(tx, portfolio_id).await? {
-        let snapshot = as_snapshot(data, &names)?;
+    let snapshots = snapshots::list(tx, portfolio_id).await?;
+    let invested = invested::load(
+        tx,
+        portfolio_id,
+        snapshots.first().map(|(_, data)| data.date),
+    )
+    .await?;
+    for (_, data) in snapshots {
+        let snapshot = as_snapshot(data, &names, &invested)?;
         let value = snapshot.total_value_in_currency(CURRENCY);
         if latest.is_none() {
             latest = Some(LatestPortfolio {
@@ -63,8 +70,7 @@ pub(super) async fn compare(
         return Err(invalid("The opening date must precede the closing date."));
     }
     let names = names(tx, portfolio_id).await?;
-    let mut endpoints = Vec::new();
-    let rows = sqlx::query_as(
+    let rows: Vec<(u64, chrono::NaiveDate)> = sqlx::query_as(
         "SELECT id, snapshot_date FROM snapshots WHERE portfolio_id = ? AND snapshot_date IN (?, ?)
          ORDER BY snapshot_date",
     )
@@ -73,15 +79,20 @@ pub(super) async fn compare(
     .bind(through)
     .fetch_all(&mut **tx)
     .await?;
-    for (id, date) in rows {
-        endpoints.push(as_snapshot(
-            snapshots::read_details(tx, id, date).await?,
-            &names,
-        )?);
-    }
-    let [opening, closing] = endpoints.as_slice() else {
+    let [(opening_id, opening_date), (closing_id, closing_date)] = rows.as_slice() else {
         return Err(SnapshotError::NotFound.into());
     };
+    let invested = invested::load(tx, portfolio_id, Some(through)).await?;
+    let opening = as_snapshot(
+        snapshots::read_details(tx, *opening_id, *opening_date).await?,
+        &names,
+        &invested,
+    )?;
+    let closing = as_snapshot(
+        snapshots::read_details(tx, *closing_id, *closing_date).await?,
+        &names,
+        &invested,
+    )?;
     let period = cash_flows::list(tx, portfolio_id, range).await?;
     let period = CashFlowPeriod {
         cash_flows: period
@@ -106,7 +117,7 @@ pub(super) async fn compare(
     let change = closing_value
         .zip(opening_value)
         .and_then(|(end, start)| end.checked_sub(start));
-    let mut rows = compare_platforms(opening, closing, Some(&period), CURRENCY);
+    let mut rows = compare_platforms(&opening, &closing, Some(&period), CURRENCY);
     rows.sort_by(|left, right| {
         right
             .change
@@ -155,6 +166,7 @@ async fn names(
 fn as_snapshot(
     data: SnapshotData,
     names: &HashMap<u64, String>,
+    invested: &invested::InvestedAmounts,
 ) -> Result<PortfolioSnapshot, ApiError> {
     let entries = data
         .valuations
@@ -167,6 +179,9 @@ fn as_snapshot(
                     .clone(),
                 currency: Currency::from_code(value.currency.code()),
                 invested_amount: value.invested_amount,
+                invested_from_cash_flows: invested
+                    .get(&(data.date, value.account_id, value.currency))
+                    .copied(),
                 current_value_amount: value.balance,
             })
         })
